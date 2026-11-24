@@ -85,6 +85,49 @@ For the optional account check and preview, enter **Alpaca paper** credentials
 in the app. They are used for the request and cleared from the fields, not saved
 by the app. No broker order is placed by the interface.
 
+## Local development assistant
+
+`tools/ollama_dev.py` is a separate, optional client for simple development
+suggestions. It uses `qwen3.5:4b` at `http://localhost:11434`, connects directly
+to loopback with proxies and redirects disabled, and never falls back to a cloud
+provider. Start Ollama and run `ollama pull qwen3.5:4b` before use. This does not
+change the model used for research papers or the Codex session.
+
+For example, from the repository directory:
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.ollama_dev --task docstring --text "Describe a function that trims whitespace from a string."
+```
+
+Or from Python:
+
+```python
+from tools.ollama_dev import suggest
+
+draft = suggest('helper', 'Write a small function that trims whitespace.')
+```
+
+Available tasks are `boilerplate`, `helper`, `docstring`, `comment`,
+`test-draft`, `dummy-data`, `transformation`, `structured-output` and
+`documentation`. The helper reads only the text explicitly passed to it; it
+does not read project files, access credentials, apply edits, or run code. It
+rejects common sensitive and out-of-scope markers, but **cannot reliably detect
+every secret or account detail**. Supply only synthetic, non-sensitive text;
+never send `.env` contents, credentials, account information or private data.
+CLI arguments can appear in shell history and process listings. The client
+connects only to loopback, but a locally configured Ollama server may have its
+own behavior.
+
+Use suggestions only for small tasks and review them independently. Architecture,
+strategy logic, financial correctness, backtesting, broker integration, risk
+controls, security and final review remain with Codex or a human reviewer.
+
+Run the mocked development-helper tests without Ollama:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
 ## Safety and data
 
 AI output is untrusted interpretation, not an execution instruction. The
@@ -111,5 +154,6 @@ rules do not remove files that are already tracked.
    explicit start decision.
 4. Only later, design and separately review any live broker execution.
 
-There is currently no committed automated test suite. Use temporary fixtures
-when checking changes, and do not commit private papers, data or credentials.
+The committed tests cover the local development helper. Other components do not
+yet have a comprehensive committed test suite. Do not commit private papers,
+data or credentials.
