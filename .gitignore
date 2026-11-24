@@ -1,22 +1,63 @@
+# Python environments and caches
 .venv/
-.env
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
+secrets.*
+
+# Research inputs and generated outputs
+papers/
+data/
+datasets/
+outputs/
+results/
+runs/
+reports/
+*.pdf
+*.csv
+*.parquet
+*.jsonl
 *.log
 
-# local databases
+# Local databases and sidecars
 *.db
+*.db-*
 *.sqlite
+*.sqlite-*
 *.sqlite3
+*.sqlite3-*
 
-# IDE/editor
-.vscode/
-.idea/
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# local model/runtime files if ever placed in repo
+# Local models and runtime caches
 .ollama/
 models/
+*.gguf
+*.safetensors
+*.pt
+*.pth
+.cache/
+
+# IDE and OS files
+.vscode/
+.idea/
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
