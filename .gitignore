@@ -1,0 +1,22 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+*.log
+
+# local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE/editor
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# local model/runtime files if ever placed in repo
+.ollama/
+models/

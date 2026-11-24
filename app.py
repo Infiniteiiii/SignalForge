@@ -1,0 +1,549 @@
+"""Small research workspace; simulations are separate from any broker orders."""
+import hashlib
+import json
+from pathlib import Path
+import queue
+import threading
+import tkinter as tk
+from datetime import datetime, timezone, timedelta
+from tkinter import filedialog, ttk
+
+
+def file_sha256(path):
+    digest=hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for chunk in iter(lambda:stream.read(1024*1024),b''): digest.update(chunk)
+    return digest.hexdigest()
+
+
+def parse_rules_json(text):
+    def no_duplicate_keys(pairs):
+        result={}
+        for key,value in pairs:
+            if key in result: raise ValueError('Rule JSON contains a duplicate key: '+key)
+            result[key]=value
+        return result
+    rules=json.loads(text,object_pairs_hook=no_duplicate_keys)
+    if not isinstance(rules,dict): raise ValueError('Rules must be a JSON object.')
+    return rules
+
+
+def describe_rules(text):
+    """Render supported structured rules for review without executing them."""
+    try:
+        from backtest import validate_rules
+        rules=validate_rules(parse_rules_json(text))
+        features={item['id']:('daily close' if item['kind']=='close' else str(item['window'])+'-day close average') for item in rules['features']}
+        lines=['Features: '+', '.join(name+' = '+label for name,label in features.items())]
+        for action in ('entry','exit'):
+            rule=rules[action]
+            clauses=[]
+            for condition in rule['conditions']:
+                right=condition['right']
+                right_text=features[right]+' ('+right+')' if isinstance(right,str) else str(right['value'])
+                clauses.append(features[condition['left']]+' ('+condition['left']+') '+condition['operator']+' '+right_text)
+            lines.append(('Enter long' if action=='entry' else 'Exit to flat')+' when '+rule['combine']+' conditions hold: '+ '; '.join(clauses))
+        lines.append('Starts flat; equality does not trigger a strict comparison; conflicting entry/exit stops the simulation.')
+        return '\n'.join(lines)
+    except (ValueError,TypeError,KeyError,ImportError) as exc:
+        return 'Rule summary unavailable until the JSON is valid and supported: '+str(exc)
+
+
+class ResearchApp:
+    def __init__(self, window):
+        self.window=window
+        self.paper_path=None
+        self.drafts={}
+        self.draft_sources={}
+        self.proposals={}
+        self.backtest_results={}
+        self.loaded_run=None
+        self.busy=False
+        self.messages=queue.Queue()
+        window.title('SignalForge — AI-Assisted Quant Research Platform')
+        window.geometry('860x720')
+        window.minsize(680,580)
+        panel=ttk.Frame(window,padding=18); panel.pack(fill='both',expand=True)
+        ttk.Label(panel,text='SignalForge',font=('Segoe UI',19,'bold')).pack(anchor='w')
+        ttk.Label(panel,text='Paper → AI draft → Backtest → Paper trading',font=('Segoe UI',11)).pack(anchor='w',pady=(3,12))
+
+        paper=ttk.LabelFrame(panel,text='1. Research paper',padding=10); paper.pack(fill='x',pady=(0,8))
+        self.paper_label=tk.StringVar(value='No PDF selected')
+        self.add_button=ttk.Button(paper,text='Choose PDF',command=self.choose_paper)
+        self.add_button.pack(side='left')
+        ttk.Label(paper,textvariable=self.paper_label,wraplength=620).pack(side='left',padx=10)
+
+        research=ttk.LabelFrame(panel,text='2. Local AI draft',padding=10); research.pack(fill='x',pady=(0,8))
+        self.read_button=ttk.Button(research,text='Read with Ollama',command=self.read_paper)
+        self.read_button.pack(side='left')
+        self.view_button=ttk.Button(research,text='View draft',command=self.view_draft)
+        self.view_button.pack(side='left',padx=(8,0))
+        self.save_button=ttk.Button(research,text='Save draft',command=self.save_draft)
+        self.save_button.pack(side='left',padx=(8,0))
+        ttk.Label(research,text='Unverified; save to keep.',wraplength=250).pack(side='left',padx=10)
+
+        future=ttk.LabelFrame(panel,text='3. Historical backtest',padding=10); future.pack(fill='x',pady=(0,8))
+        actions=ttk.Frame(future); actions.pack(anchor='w')
+        self.propose_button=ttk.Button(actions,text='Propose rules with Ollama',command=self.propose_backtest_rules)
+        self.propose_button.pack(side='left')
+        self.backtest_button=ttk.Button(actions,text='Review and backtest',command=self.review_backtest)
+        self.backtest_button.pack(side='left',padx=(8,0))
+        self.view_result_button=ttk.Button(actions,text='View result',command=self.view_backtest_result)
+        self.view_result_button.pack(side='left',padx=(8,0))
+        self.save_result_button=ttk.Button(actions,text='Save result',command=self.save_backtest_result)
+        self.save_result_button.pack(side='left',padx=(8,0))
+        self.open_result_button=ttk.Button(actions,text='Open saved result',command=self.open_saved_result)
+        self.open_result_button.pack(side='left',padx=(8,0))
+        ttk.Label(future,text='AI proposals are unverified; review the exact rules.',wraplength=740).pack(anchor='w',pady=(4,0))
+
+        paper_account=ttk.LabelFrame(panel,text='4. Alpaca paper account and read-only preview',padding=10)
+        paper_account.pack(fill='x',pady=(0,8))
+        ttk.Label(paper_account,text='Paper API key').grid(row=0,column=0,sticky='w')
+        ttk.Label(paper_account,text='Paper API secret').grid(row=1,column=0,sticky='w')
+        self.key=tk.StringVar(); self.secret=tk.StringVar()
+        self.key_entry=ttk.Entry(paper_account,textvariable=self.key,show='*',width=28)
+        self.key_entry.grid(row=0,column=1,sticky='w',padx=8,pady=2)
+        self.secret_entry=ttk.Entry(paper_account,textvariable=self.secret,show='*',width=28)
+        self.secret_entry.grid(row=1,column=1,sticky='w',padx=8,pady=2)
+        self.check_button=ttk.Button(paper_account,text='Check paper account',command=self.check_paper_account)
+        self.check_button.grid(row=0,column=2,rowspan=2,padx=10)
+        self.preview_button=ttk.Button(paper_account,text='Preview saved strategy',command=self.preview_saved_strategy)
+        self.preview_button.grid(row=0,column=3,rowspan=2,padx=4)
+        ttk.Label(paper_account,text='Credentials are used only for read-only checks and preview, then cleared. No orders are placed.',wraplength=740).grid(row=2,column=0,columnspan=3,sticky='w',pady=(6,0))
+
+        self.status=tk.StringVar(value='Choose a paper or check your paper account.')
+        ttk.Label(panel,textvariable=self.status,wraplength=800).pack(anchor='w',pady=(2,6))
+        output=ttk.Frame(panel); output.pack(fill='both',expand=True)
+        self.details=tk.Text(output,wrap='word',height=8,state='disabled')
+        scroll=ttk.Scrollbar(output,orient='vertical',command=self.details.yview)
+        self.details.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y'); self.details.pack(side='left',fill='both',expand=True)
+        self.show_text('Choose a paper and create an AI draft. Backtesting supports only a limited set of daily rules; you must review the proposal against the paper. Paper trading is limited to a read-only account check; automated paper and live orders are not available.')
+        window.after(100,self.poll)
+
+    def show_text(self, text):
+        self.details.configure(state='normal'); self.details.delete('1.0','end')
+        self.details.insert('1.0',text); self.details.configure(state='disabled')
+
+    def _start(self, label, operation, done, on_error=None):
+        if self.busy: return
+        self.busy=True
+        for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.propose_button,self.backtest_button,self.view_result_button,self.save_result_button,self.open_result_button,self.check_button,self.preview_button): button.configure(state='disabled')
+        self.status.set(label)
+        def worker():
+            try: self.messages.put((done,operation(),None,on_error))
+            except Exception as exc: self.messages.put((done,None,exc,on_error))
+        threading.Thread(target=worker,daemon=True).start()
+
+    def poll(self):
+        try: done,result,error,on_error=self.messages.get_nowait()
+        except queue.Empty: pass
+        else:
+            self.busy=False
+            for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.propose_button,self.backtest_button,self.view_result_button,self.save_result_button,self.open_result_button,self.check_button,self.preview_button): button.configure(state='normal')
+            if error is not None:
+                self.status.set('Operation stopped. Please try again.')
+                message=str(error) if isinstance(error,ValueError) else 'The operation could not be completed. Please check the selected paper or connection and try again.'
+                if on_error is not None: on_error(message)
+                else: self.show_text(message)
+            else:
+                try: done(result)
+                except (ValueError,TypeError,KeyError):
+                    self.status.set('The response could not be displayed.')
+                    self.show_text('The service returned an invalid response. Please try again.')
+        self.window.after(100,self.poll)
+
+    def choose_paper(self):
+        if self.busy: return
+        name=filedialog.askopenfilename(title='Choose research PDF',filetypes=[('PDF files','*.pdf')])
+        if not name: return
+        path=Path(name)
+        if path.suffix.lower()!='.pdf' or not path.is_file():
+            self.status.set('Choose an existing PDF file.'); return
+        self.paper_path=path
+        self.paper_label.set(str(path))
+        self.status.set('Paper selected. Read it with Ollama to create a draft.')
+        self.show_text('Selected: '+str(path)+'\n\nThe file remains where it is. AI interpretation has not run yet.')
+
+    def read_paper(self):
+        if self.busy: return
+        if self.paper_path is None:
+            self.status.set('Choose a PDF first.'); return
+        path=self.paper_path
+        def operation():
+            from paper_reader import extract_pdf
+            from ollama import interpret
+            before=file_sha256(path)
+            draft=interpret(extract_pdf(path))
+            if file_sha256(path)!=before: raise ValueError('The PDF changed while it was being read. Please try again.')
+            return draft,before
+        def done(result):
+            draft,paper_hash=result
+            if self.paper_path!=path: raise ValueError('The selected paper changed. Please read it again.')
+            if not isinstance(draft,str) or not draft.strip(): raise ValueError('Ollama returned an empty draft.')
+            self.drafts[path]=draft
+            self.draft_sources[path]=paper_hash
+            self.proposals.pop(path,None)
+            self.view_draft()
+        self._start('Reading the paper with Ollama…',operation,done)
+
+    def view_draft(self):
+        if self.busy: return
+        draft=self.drafts.get(self.paper_path)
+        if draft is None:
+            self.status.set('Read the selected paper with Ollama first.'); return
+        self.status.set('AI draft ready. Review it against the paper; save it to keep it.')
+        self.show_text('AI draft for: '+str(self.paper_path)+'\nUnverified; compare every claim with the paper.\n\n'+draft+'\n\nNo backtest or trade has been run.')
+
+    def save_draft(self):
+        if self.busy: return
+        draft=self.drafts.get(self.paper_path)
+        if draft is None:
+            self.status.set('Read the selected paper with Ollama first.'); return
+        name=filedialog.asksaveasfilename(title='Save AI draft',defaultextension='.txt',filetypes=[('Text files','*.txt')])
+        if not name: return
+        path=Path(name)
+        if path.suffix.lower()!='.txt':
+            self.status.set('Choose a .txt filename for the draft.'); return
+        try:
+            with path.open('x',encoding='utf-8') as stream:
+                stream.write('Research paper: '+str(self.paper_path)+'\nAI draft: unverified; review against the paper.\n\n'+draft+'\n')
+        except FileExistsError:
+            self.status.set('That file already exists. Choose a new filename; nothing was overwritten.'); return
+        except OSError:
+            self.status.set('The draft could not be fully saved. Check the location and try a new filename.'); return
+        self.status.set('Draft saved: '+str(path))
+
+    def propose_backtest_rules(self):
+        if self.busy: return
+        paper=self.paper_path; paper_hash=self.draft_sources.get(paper)
+        if paper is None or self.drafts.get(paper) is None or paper_hash is None:
+            self.status.set('Choose a paper and create its Ollama draft first.'); return
+        def operation():
+            from paper_reader import extract_pdf
+            from ollama import propose_rules
+            if file_sha256(paper)!=paper_hash: raise ValueError('The PDF changed since the AI draft. Read it again.')
+            proposal=propose_rules(extract_pdf(paper))
+            if file_sha256(paper)!=paper_hash: raise ValueError('The PDF changed during the proposal. No rules were kept.')
+            if (not isinstance(proposal,dict) or set(proposal)!={'supported','rules','missing'} or
+                type(proposal['supported']) is not bool or not isinstance(proposal['missing'],list) or
+                any(not isinstance(item,str) for item in proposal['missing']) or
+                (proposal['rules'] is not None and not isinstance(proposal['rules'],dict))):
+                raise ValueError('The rule proposal has an invalid format.')
+            return proposal
+        def done(proposal):
+            if self.paper_path!=paper or self.draft_sources.get(paper)!=paper_hash:
+                raise ValueError('The selected paper changed. Create the proposal again.')
+            self.proposals[paper]=json.loads(json.dumps(proposal))
+            state='Ready for human review' if proposal['supported'] and not proposal['missing'] and isinstance(proposal['rules'],dict) else 'Not ready for backtesting'
+            self.status.set(state+': compare the proposed rules with the paper.')
+            self.show_text('AI rule proposal — unverified and not executable code.\n\n'+json.dumps(proposal,indent=2,ensure_ascii=False)+'\n\nReview every rule and missing item against the paper. Unsupported or incomplete proposals cannot be run.')
+        self._start('Asking Ollama for a structured rule proposal…',operation,done)
+
+    def review_backtest(self):
+        if self.busy: return
+        paper=self.paper_path; draft=self.drafts.get(paper); paper_hash=self.draft_sources.get(paper)
+        if paper is None or draft is None or paper_hash is None:
+            self.status.set('Choose a paper and create its Ollama draft first.'); return
+        proposal=self.proposals.get(paper)
+        if not isinstance(proposal,dict):
+            self.status.set('Create a structured rule proposal with Ollama first.'); return
+        if not proposal['supported'] or proposal['missing'] or not isinstance(proposal['rules'],dict):
+            self.status.set('The AI reported unsupported or missing rules; this proposal cannot be backtested.')
+            self.show_text('This proposal is incomplete or unsupported. Do not treat a backtest as a reproduction of this paper.\n\n'+json.dumps(proposal,indent=2,ensure_ascii=False)); return
+        dialog=tk.Toplevel(self.window); dialog.title('Review historical backtest'); dialog.geometry('820x760')
+        ttk.Label(dialog,text='Only daily close/SMA features and explicit above/below long/flat rules are supported. Signals use completed closes; fills use the next available CSV row open, which might not be the next market session.',wraplength=770).pack(anchor='w',padx=14,pady=8)
+        ttk.Label(dialog,text='Compare the editable proposal with the paper. If material paper rules are missing, do not run it as a reproduction.',wraplength=770).pack(anchor='w',padx=14)
+        draft_frame=ttk.Frame(dialog); draft_frame.pack(fill='both',expand=True,padx=14,pady=5)
+        rules_view=tk.Text(draft_frame,wrap='word',height=6); bar=ttk.Scrollbar(draft_frame,orient='vertical',command=rules_view.yview)
+        rules_view.configure(yscrollcommand=bar.set); bar.pack(side='right',fill='y'); rules_view.pack(fill='both',expand=True)
+        rules_view.insert('1.0',json.dumps(proposal['rules'],indent=2,ensure_ascii=False)); rules_view.edit_modified(False)
+        ttk.Label(dialog,text='Plain-language view of the current rules (not proof of paper fidelity):').pack(anchor='w',padx=14)
+        summary_frame=ttk.Frame(dialog); summary_frame.pack(fill='x',padx=14,pady=(0,4))
+        rules_summary=tk.Text(summary_frame,wrap='word',height=3,state='disabled')
+        summary_scroll=ttk.Scrollbar(summary_frame,orient='vertical',command=rules_summary.yview)
+        rules_summary.configure(yscrollcommand=summary_scroll.set); summary_scroll.pack(side='right',fill='y'); rules_summary.pack(side='left',fill='x',expand=True)
+        def refresh_summary():
+            text=describe_rules(rules_view.get('1.0','end'))
+            rules_summary.configure(state='normal'); rules_summary.delete('1.0','end'); rules_summary.insert('1.0',text); rules_summary.configure(state='disabled')
+        refresh_summary()
+        data={'path':None,'sha256':None}; data_label=tk.StringVar(value='No daily CSV selected')
+        def choose_csv():
+            if self.busy: return
+            name=filedialog.askopenfilename(parent=dialog,title='Choose daily OHLCV CSV',filetypes=[('CSV files','*.csv')])
+            if not name: return
+            path=Path(name)
+            if path.suffix.lower()!='.csv' or not path.is_file():
+                dialog_status.set('Choose an existing CSV file.'); return
+            data['path']=None; data['sha256']=None; data_label.set('Checking CSV…'); confirmed.set(False)
+            def fingerprint_csv():
+                if path.stat().st_size>50_000_000: raise ValueError('CSV exceeds the 50 MB limit.')
+                return file_sha256(path)
+            def selected(digest):
+                data['path']=path; data['sha256']=digest; data_label.set(str(path)); confirmed.set(False)
+                dialog_status.set('CSV selected; its contents will be checked again before and after the backtest.')
+            def failed(message):
+                data_label.set('No daily CSV selected'); dialog_status.set(message)
+            self._start('Checking the selected CSV…',fingerprint_csv,selected,on_error=failed)
+        row=ttk.Frame(dialog); row.pack(fill='x',padx=14,pady=4)
+        ttk.Button(row,text='Choose daily CSV',command=choose_csv).pack(side='left')
+        ttk.Label(row,textvariable=data_label,wraplength=590).pack(side='left',padx=8)
+        ttk.Label(dialog,text='Columns: date,open,high,low,close,volume. Calendar completeness, adjustments and corporate actions are not verified.',wraplength=770).pack(anchor='w',padx=14)
+        form=ttk.Frame(dialog); form.pack(anchor='w',padx=14,pady=4)
+        cash=tk.StringVar(); fee=tk.StringVar(); slip=tk.StringVar()
+        for row,label,var in [(0,'Starting cash (USD)',cash),(1,'Fee (basis points)',fee),(2,'Slippage (basis points)',slip)]:
+            ttk.Label(form,text=label).grid(row=row,column=0,sticky='w')
+            ttk.Entry(form,textvariable=var,width=14).grid(row=row,column=1,padx=8,pady=2)
+        ttk.Label(dialog,text='Explain how this rule relates to the paper, including any differences (at least 40 characters):').pack(anchor='w',padx=14)
+        notes=tk.Text(dialog,height=3,wrap='word'); notes.pack(fill='x',padx=14)
+        confirmed=tk.BooleanVar(value=False)
+        ttk.Checkbutton(dialog,text='I checked the paper, rule, data and assumptions. This is only a historical simulation.',variable=confirmed).pack(anchor='w',padx=14,pady=4)
+        reviewed={'signature':None}
+        def signature():
+            return (rules_view.get('1.0','end'),cash.get(),fee.get(),slip.get(),
+                    notes.get('1.0','end'),str(data['path']),data['sha256'])
+        def capture_confirmation(*_args):
+            reviewed['signature']=signature() if confirmed.get() else None
+        confirmed.trace_add('write',capture_confirmation)
+        for variable in (cash,fee,slip): variable.trace_add('write',lambda *_args: confirmed.set(False))
+        def edited(widget):
+            def changed(_event):
+                if widget.edit_modified():
+                    confirmed.set(False); widget.edit_modified(False)
+                    if widget is rules_view: refresh_summary()
+            widget.bind('<<Modified>>',changed)
+        edited(rules_view); edited(notes)
+        dialog_status=tk.StringVar(value='')
+        ttk.Label(dialog,textvariable=dialog_status,wraplength=770).pack(anchor='w',padx=14)
+        def run():
+            if self.busy: return
+            try:
+                if (self.paper_path!=paper or self.drafts.get(paper)!=draft or self.draft_sources.get(paper)!=paper_hash or
+                    self.proposals.get(paper)!=proposal):
+                    raise ValueError('The selected paper or draft changed. Reopen the review.')
+                if not confirmed.get(): raise ValueError('Confirm your paper, rule and data review first.')
+                if reviewed['signature']!=signature(): raise ValueError('The rules, data or assumptions changed. Review and confirm again.')
+                explanation=notes.get('1.0','end').strip()
+                if len(explanation)<40: raise ValueError('Add at least 40 characters explaining the mapping and differences.')
+                if data['path'] is None or data['sha256'] is None: raise ValueError('Choose a daily CSV first.')
+                from backtest import validate_rules
+                rules=validate_rules(parse_rules_json(rules_view.get('1.0','end')))
+                initial=cash.get().strip(); fees=int(fee.get()); slippage=int(slip.get())
+            except (ValueError,TypeError) as exc:
+                dialog_status.set(str(exc)); return
+            path=data['path']
+            source_hash=data['sha256']
+            controls=[]
+            def disable(widget):
+                for child in widget.winfo_children():
+                    if isinstance(child,(ttk.Button,ttk.Entry,ttk.Checkbutton,tk.Text)):
+                        controls.append((child,str(child.cget('state')))); child.configure(state='disabled')
+                    disable(child)
+            disable(dialog)
+            def operation():
+                from backtest import run_backtest
+                if file_sha256(paper)!=paper_hash: raise ValueError('The PDF changed since the AI draft. Read it again.')
+                if file_sha256(path)!=source_hash: raise ValueError('The CSV changed since selection. Choose it and review again.')
+                result=run_backtest(path,rules,starting_cash=initial,fee_bps=fees,slippage_bps=slippage)
+                if file_sha256(path)!=source_hash or file_sha256(paper)!=paper_hash:
+                    raise ValueError('The PDF or CSV changed during the backtest. The result was discarded.')
+                return result
+            def done(result):
+                dialog.destroy()
+                self.show_backtest_result(result,paper,path,explanation,paper_hash,source_hash,draft,proposal,initial,fees,slippage)
+            self._start('Running the historical simulation…',operation,done,on_error=dialog_status.set)
+            def restore():
+                if not dialog.winfo_exists(): return
+                if self.busy: dialog.after(100,restore)
+                else:
+                    for widget,state in controls:
+                        if widget.winfo_exists(): widget.configure(state=state)
+            dialog.after(100,restore)
+        ttk.Button(dialog,text='Run reviewed backtest',command=run).pack(pady=8)
+        def close():
+            if self.busy: dialog_status.set('Wait for the backtest to finish before closing.')
+            else: dialog.destroy()
+        dialog.protocol('WM_DELETE_WINDOW',close)
+
+    def show_backtest_result(self, result, paper, data, notes, paper_hash, csv_hash, draft, proposal, initial, fees, slippage):
+        if result.get('csv_sha256')!=csv_hash:
+            raise ValueError('The simulated data does not match the selected CSV.')
+        record={'format_version':1,'kind':'historical_research_simulation',
+                'created_at_utc':datetime.now(timezone.utc).isoformat(),
+                'paper':{'path':str(paper.resolve()),'sha256':paper_hash},
+                'csv':{'path':str(data.resolve()),'sha256':csv_hash},
+                'ai_draft':draft,'ai_rule_proposal':proposal,'human_review_notes':notes,
+                'assumptions':{'starting_cash_usd':initial,'fee_bps':fees,'slippage_bps':slippage},
+                'simulation':result,
+                'notice':'Research simulation only. AI interpretation and paper mapping are unverified. Not an approval to trade; no orders were sent.'}
+        # Ensure the snapshot can be saved before presenting it as a complete result.
+        snapshot=json.dumps(record,ensure_ascii=False,allow_nan=False)
+        self.backtest_results[paper]=json.loads(snapshot)
+        self.view_backtest_result()
+
+    def open_saved_result(self):
+        if self.busy: return
+        name=filedialog.askopenfilename(title='Open saved historical result',filetypes=[('JSON files','*.json')])
+        if not name: return
+        self.loaded_run=None
+        def operation():
+            from saved_run import load_run
+            return load_run(name)
+        def done(loaded):
+            self.loaded_run=loaded
+            self.display_backtest_result(loaded['record'])
+            self.status.set('Saved result checked against its paper, data and simulation. No orders were placed.')
+            self.show_text('Saved result: '+str(loaded['run_path'])+'\n\n'+loaded['notice']+'\n\n'+self.details.get('1.0','end-1c'))
+        self._start('Checking and reopening the saved result…',operation,done)
+
+    def view_backtest_result(self):
+        if self.busy: return
+        record=self.backtest_results.get(self.paper_path)
+        if record is None:
+            self.status.set('Run a reviewed backtest for the selected paper first.'); return
+        self.display_backtest_result(record)
+
+    def display_backtest_result(self, record):
+        result=record['simulation']; paper=record['paper']['path']; data=record['csv']['path']; notes=record['human_review_notes']
+        lines=['Historical simulation; no broker orders were placed.',
+               'Paper: '+str(paper),'Daily CSV: '+str(data),
+               'Period: '+str(result['start_date'])+' to '+str(result['end_date']),
+               'Starting cash: $'+str(result['starting_cash']),
+               'Ending cash: $'+str(result['ending_cash']),
+               'Ending marked equity: $'+str(result['ending_equity']),
+               'Net profit / loss: $'+str(result['net_profit']),
+               'Return: '+str(result['return_percent'])+'%',
+               'Maximum closing-equity drawdown: '+str(result['max_drawdown_percent'])+'%',
+               'Fills: '+str(len(result['fills']))+'; ending shares: '+str(result['ending_shares']),
+               'Final target has no following CSV bar; this is not necessarily a new trade.' if result['unfilled_final_signal'] else 'No final target was generated.',
+               'Rules actually simulated:\n'+json.dumps(result['rules'],indent=2,ensure_ascii=False),
+               'Your mapping notes: '+notes, str(result['notice']),
+               'CSV dates may have gaps. Adjustments and corporate actions are not verified; modeled fills and costs are illustrative. This does not prove paper reproduction or profitability. Paper execution is not implemented yet.']
+        self.status.set('Historical simulation complete; no orders were placed.')
+        self.show_text('\n\n'.join(lines))
+
+    def save_backtest_result(self):
+        if self.busy: return
+        record=self.backtest_results.get(self.paper_path)
+        if record is None:
+            self.status.set('Run a reviewed backtest for the selected paper first.'); return
+        name=filedialog.asksaveasfilename(title='Save historical research result',defaultextension='.json',filetypes=[('JSON files','*.json')])
+        if not name: return
+        path=Path(name)
+        if path.suffix.lower()!='.json':
+            self.status.set('Choose a .json filename for the result.'); return
+        try:
+            with path.open('x',encoding='utf-8') as stream:
+                json.dump(record,stream,indent=2,ensure_ascii=False,allow_nan=False)
+        except FileExistsError:
+            self.status.set('That file already exists. Choose a new filename; nothing was overwritten.'); return
+        except (OSError,ValueError,TypeError):
+            self.status.set('The result could not be fully saved. Check the location and try a new filename.'); return
+        self.status.set('Historical research result saved: '+str(path))
+
+    def preview_saved_strategy(self):
+        if self.busy: return
+        if self.loaded_run is None:
+            self.status.set('Open a saved result first.'); return
+        run=self.loaded_run
+        dialog=tk.Toplevel(self.window); dialog.title('Read-only paper preview'); dialog.geometry('700x570')
+        ttk.Label(dialog,text='Preview uses the opened saved result and completed IEX daily bars. No order is sent and these limits are not enforced.',wraplength=660).pack(anchor='w',padx=14,pady=10)
+        ttk.Label(dialog,text='Saved result: '+str(run['run_path']),wraplength=660).pack(anchor='w',padx=14)
+        ttk.Label(dialog,text='Enter the symbol yourself: the saved CSV does not prove which symbol it contains. Enter your paper-account equity at the start of today; that baseline is not verified.',wraplength=660).pack(anchor='w',padx=14,pady=8)
+        form=ttk.Frame(dialog); form.pack(anchor='w',padx=14)
+        variables={}
+        for row,(name,label) in enumerate((('symbol','Symbol'),('quantity','Preview quantity (shares)'),('max_position','Maximum position (shares)'),('max_order','Maximum order (shares)'),('max_loss','Maximum daily loss ($)'),('baseline','Today’s starting equity ($)'))):
+            variables[name]=tk.StringVar()
+            ttk.Label(form,text=label).grid(row=row,column=0,sticky='w',pady=3)
+            ttk.Entry(form,textvariable=variables[name],width=28).grid(row=row,column=1,padx=8,pady=3)
+        confirmed=tk.BooleanVar(value=False)
+        variables['symbol'].trace_add('write',lambda *_: confirmed.set(False))
+        confirm_box=ttk.Checkbutton(dialog,text='I checked that this symbol matches the saved research and data.',variable=confirmed)
+        confirm_box.pack(anchor='w',padx=14,pady=8)
+        message=tk.StringVar(value='Enter paper credentials in the main window. The most recent completed close is not a live quote.')
+        ttk.Label(dialog,textvariable=message,wraplength=660).pack(anchor='w',padx=14,pady=4)
+        def run_preview():
+            if self.busy: return
+            if not confirmed.get(): message.set('Confirm the symbol matches your research and saved data.'); return
+            if self.loaded_run is not run: message.set('The saved result changed. Reopen this preview.'); return
+            key,secret=self.key.get(),self.secret.get()
+            if not key or not secret: message.set('Enter your paper credentials in the main window first.'); return
+            inputs={name:value.get().strip() for name,value in variables.items()}
+            try:
+                quantity=int(inputs['quantity']); max_position=int(inputs['max_position']); max_order=int(inputs['max_order'])
+            except ValueError:
+                message.set('Enter whole numbers for quantity and share limits.'); return
+            symbol=inputs['symbol'].upper()
+            if not symbol or not inputs['baseline'] or not inputs['max_loss']:
+                message.set('Complete all fields.'); return
+            self.key.set(''); self.secret.set('')
+            run_button.configure(state='disabled'); confirm_box.configure(state='disabled')
+            for child in form.winfo_children():
+                if isinstance(child,ttk.Entry): child.configure(state='disabled')
+            def operation():
+                from paper_market_data import collect
+                from paper_connection import check_account
+                from paper_preview import preview_saved_run
+                market=collect(key,secret,symbol=symbol,start_date=(datetime.now(timezone.utc).date()-timedelta(days=729)).isoformat())
+                observed_at=datetime.now(timezone.utc).isoformat()
+                account=check_account(key,secret)
+                account['observed_at']=observed_at
+                return preview_saved_run(run['run_path'],market,account,{'max_position_shares':max_position,'max_order_shares':max_order,'max_daily_loss':inputs['max_loss']},quantity=quantity,baseline_equity=inputs['baseline'],now=datetime.now(timezone.utc).isoformat())
+            def done(result):
+                if self.loaded_run is not run or result['run_sha256']!=run['run_sha256']:
+                    raise ValueError('The selected result changed; reopen it and try again.')
+                self.status.set('Read-only paper preview complete. No orders were placed.')
+                self.show_text('Read-only paper preview; no orders placed.\n\nSaved result: '+str(run['run_path'])+'\nSymbol: '+result['symbol']+' (user supplied)\nCompleted session: '+result['session']+'\nRule target: '+result['target']+'\nCurrent shares: '+str(result['current_shares'])+'\nIllustrative action: '+result['preview_side']+' '+str(result['preview_quantity'])+' shares\nHistorical close: $'+result['reference_close']+'\nEstimated value at that close: $'+result['estimated_notional']+'\nStated daily loss: $'+result['stated_daily_loss']+'\nUser-entered starting equity: $'+inputs['baseline']+'; daily loss limit: $'+inputs['max_loss']+'; maximum position: '+str(max_position)+' shares; maximum order: '+str(max_order)+' shares.\nIndicative checks only: '+('no issues found' if result['checks_passed'] else 'issues found')+'\n'+('\n'.join(result['reasons']))+'\n\n'+result['notice'])
+                dialog.destroy()
+            def failed(error):
+                run_button.configure(state='normal'); confirm_box.configure(state='normal')
+                for child in form.winfo_children():
+                    if isinstance(child,ttk.Entry): child.configure(state='normal')
+                message.set(error+' Re-enter your paper credentials to retry.')
+            self._start('Checking saved rules and gathering paper data…',operation,done,on_error=failed)
+        run_button=ttk.Button(dialog,text='Run read-only preview',command=run_preview)
+        run_button.pack(anchor='w',padx=14,pady=8)
+        def close_dialog():
+            if self.busy: message.set('Wait for the preview to finish before closing.')
+            else: dialog.destroy()
+        dialog.protocol('WM_DELETE_WINDOW',close_dialog)
+
+    def check_paper_account(self):
+        if self.busy: return
+        key=self.key.get(); secret=self.secret.get()
+        if not key or not secret:
+            self.status.set('Enter your Alpaca paper key and secret.'); return
+        self.key.set(''); self.secret.set('')
+        def operation():
+            from paper_connection import check_account
+            try: return check_account(key,secret)
+            except ValueError as exc:
+                message=str(exc).replace(key,'[redacted]').replace(secret,'[redacted]')
+                raise ValueError(message) from None
+        self._start('Checking the Alpaca paper account…',operation,self.show_paper_account)
+
+    def show_paper_account(self, report):
+        if not isinstance(report,dict) or type(report.get('trading_blocked')) is not bool:
+            raise ValueError('Invalid account response.')
+        positions=report['positions']
+        if not isinstance(positions,list): raise ValueError('Invalid account response.')
+        lines=['Alpaca paper-account connection check; no orders were placed.',
+               'Account status: '+str(report['status']),'Equity: '+str(report['equity']),
+               'Cash: '+str(report['cash']),'Buying power: '+str(report['buying_power']),
+               'Trading blocked: '+('Yes' if report['trading_blocked'] else 'No'),
+               'Open paper orders: '+str(report['open_order_count']),'Paper positions:']
+        if positions:
+            lines.extend(str(item['symbol'])+': '+str(item['quantity'])+' units; market value '+str(item['market_value']) for item in positions)
+        else: lines.append('None')
+        lines.append('Automated paper orders and live trading are not available.')
+        self.status.set('Paper account checked. No orders were placed.')
+        self.show_text('\n'.join(lines))
+
+
+def main():
+    window=tk.Tk()
+    ResearchApp(window)
+    window.mainloop()
+
+
+if __name__=='__main__': main()
