@@ -14,10 +14,12 @@ The Windows desktop app can:
 - Create, save and reopen a structured interpretation of a paper, including
   unverified claims, inferences, unknowns and suggested physical-page references,
   even when the backtester cannot execute its idea.
-- Ask Ollama for a structured rule proposal, show it for human review, and run
-  supported rules against a user-supplied daily OHLCV CSV.
+- Use a structured interpretation as context for an Ollama rule proposal,
+  carrying unknowns into human review; run supported rules against a
+  user-supplied daily OHLCV CSV.
 - Save a historical result and reopen it by checking its input hashes and
-  reproducing the simulation.
+  reproducing the simulation. Saved interpretation text, AI proposals and
+  review notes are not checked for changes when reopened.
 - Check an Alpaca paper account and display a **read-only** preview using
   completed IEX daily bars and an explicitly entered symbol and limits.
 
@@ -51,7 +53,8 @@ PDF → text extraction → local Ollama draft and rule proposal
 
 `app.py` provides the desktop workflow. `paper_reader.py` extracts PDF text;
 `ollama.py` calls the local model; `strategy_spec.py` validates descriptive
-research records without executing them; `backtest.py` validates and simulates the
+research records without executing them; `interpretation_handoff.py` binds the
+interpretation and proposed rules to the source paper during review; `backtest.py` validates and simulates the
 restricted rules; `saved_run.py` rechecks and reproduces saved results; and
 `paper_connection.py`, `paper_market_data.py` and `paper_preview.py` support the
 read-only paper-account preview. Generated Python is not executed.
@@ -76,8 +79,9 @@ Open **Start SignalForge.cmd**, or run:
 
 Choose a text-based PDF, select **Read with Ollama**, then **Propose rules with
 Ollama**. Optionally use **Structured interpretation** to create or reopen a
-separate descriptive record. Suggested pages and claims need human review; the
-record does not itself create executable rules. Review the proposal and
+descriptive record before proposing rules. When present, it is passed as context
+for the proposal and its unknowns are shown during review. Suggested pages and
+claims need human review; the record does not itself create executable rules. Review the proposal and
 assumptions before selecting **Review and backtest**. The UTF-8 CSV columns must be exactly
 `date,open,high,low,close,volume`, with dates in `YYYY-MM-DD` order.
 

@@ -57,6 +57,7 @@ class ResearchApp:
         self.structured_drafts={}
         self.draft_sources={}
         self.proposals={}
+        self.proposal_handoffs={}
         self.backtest_results={}
         self.loaded_run=None
         self.busy=False
@@ -187,6 +188,7 @@ class ResearchApp:
             self.drafts[path]=draft
             self.draft_sources[path]=paper_hash
             self.proposals.pop(path,None)
+            self.proposal_handoffs.pop(path,None)
             self.view_draft()
         self._start('Reading the paper with Ollama…',operation,done)
 
@@ -310,6 +312,8 @@ class ResearchApp:
     def propose_backtest_rules(self):
         if self.busy: return
         paper=self.paper_path; paper_hash=self.draft_sources.get(paper)
+        if paper is not None and self.structured_drafts.get(paper) is not None:
+            self.propose_from_interpretation(paper,self.structured_drafts[paper]); return
         if paper is None or self.drafts.get(paper) is None or paper_hash is None:
             self.status.set('Choose a paper and create its Ollama draft first.'); return
         def operation():
@@ -328,17 +332,56 @@ class ResearchApp:
             if self.paper_path!=paper or self.draft_sources.get(paper)!=paper_hash:
                 raise ValueError('The selected paper changed. Create the proposal again.')
             self.proposals[paper]=json.loads(json.dumps(proposal))
+            self.proposal_handoffs.pop(paper,None)
             state='Ready for human review' if proposal['supported'] and not proposal['missing'] and isinstance(proposal['rules'],dict) else 'Not ready for backtesting'
             self.status.set(state+': compare the proposed rules with the paper.')
             self.show_text('AI rule proposal — unverified and not executable code.\n\n'+json.dumps(proposal,indent=2,ensure_ascii=False)+'\n\nReview every rule and missing item against the paper. Unsupported or incomplete proposals cannot be run.')
         self._start('Asking Ollama for a structured rule proposal…',operation,done)
 
-    def review_backtest(self):
+    def propose_from_interpretation(self,paper,bound):
+        def operation():
+            from interpretation_handoff import prepare_handoff, propose_handoff
+            checked=self._checked_structured(paper,bound)
+            handoff=prepare_handoff(paper,checked)
+            return propose_handoff(handoff)
+        def done(result):
+            if self.paper_path!=paper or self.structured_drafts.get(paper)!=bound:
+                raise ValueError('The selected paper or interpretation changed. Please try again.')
+            proposal=result['proposal']; handoff=result['handoff']
+            self.proposals[paper]=json.loads(json.dumps(proposal))
+            self.proposal_handoffs[paper]=json.loads(json.dumps(result))
+            unknowns=[claim for claim in bound['spec']['claims'] if claim['status']=='unknown']
+            self.status.set('Candidate generated. Review the paper, unknowns and assumptions before backtesting.')
+            self.show_text('Unverified candidate from the structured interpretation. No backtest was run.\n\nUnknowns requiring review:\n'+(json.dumps(unknowns,indent=2,ensure_ascii=False) if unknowns else 'No unknown claims were recorded; other omissions may exist.')+'\n\nCandidate:\n'+json.dumps(proposal,indent=2,ensure_ascii=False)+'\n\n'+result['notice'])
+        self._start('Preparing an unverified candidate from the interpretation…',operation,done)
+
+    def review_backtest(self, _verified=None):
         if self.busy: return
-        paper=self.paper_path; draft=self.drafts.get(paper); paper_hash=self.draft_sources.get(paper)
-        if paper is None or draft is None or paper_hash is None:
-            self.status.set('Choose a paper and create its Ollama draft first.'); return
+        paper=self.paper_path
         proposal=self.proposals.get(paper)
+        handoff=self.proposal_handoffs.get(paper)
+        interpretation=self.structured_drafts.get(paper) if handoff is not None else None
+        if handoff is not None:
+            if interpretation is None or handoff.get('handoff',{}).get('bound_spec')!=interpretation or handoff.get('proposal')!=proposal:
+                self.status.set('The interpretation changed. Generate the candidate again.'); return
+            if _verified is None:
+                def verify():
+                    from interpretation_handoff import verify_handoff_proposal
+                    return verify_handoff_proposal(handoff)
+                def resume(checked):
+                    if self.paper_path!=paper or self.proposal_handoffs.get(paper)!=checked:
+                        raise ValueError('The candidate changed. Generate it again.')
+                    self.review_backtest(_verified=checked)
+                self._start('Checking the interpretation and candidate…',verify,resume)
+                return
+            if _verified!=handoff:
+                self.status.set('The candidate changed. Generate it again.'); return
+            paper_hash=interpretation['source_sha256']
+            draft='Structured interpretation (unverified):\n'+json.dumps(interpretation['spec'],indent=2,ensure_ascii=False)
+        else:
+            draft=self.drafts.get(paper); paper_hash=self.draft_sources.get(paper)
+            if paper is None or draft is None or paper_hash is None:
+                self.status.set('Choose a paper and create its Ollama draft first.'); return
         if not isinstance(proposal,dict):
             self.status.set('Create a structured rule proposal with Ollama first.'); return
         if not proposal['supported'] or proposal['missing'] or not isinstance(proposal['rules'],dict):
@@ -347,6 +390,15 @@ class ResearchApp:
         dialog=tk.Toplevel(self.window); dialog.title('Review historical backtest'); dialog.geometry('820x760')
         ttk.Label(dialog,text='Only daily close/SMA features and explicit above/below long/flat rules are supported. Signals use completed closes; fills use the next available CSV row open, which might not be the next market session.',wraplength=770).pack(anchor='w',padx=14,pady=8)
         ttk.Label(dialog,text='Compare the editable proposal with the paper. If material paper rules are missing, do not run it as a reproduction.',wraplength=770).pack(anchor='w',padx=14)
+        if interpretation is not None:
+            claims=interpretation['spec']['claims']
+            unknowns=[(i,claim) for i,claim in enumerate(claims,1) if claim['status']=='unknown']
+            info_frame=ttk.Frame(dialog); info_frame.pack(fill='x',padx=14,pady=4)
+            info=tk.Text(info_frame,wrap='word',height=5)
+            info_scroll=ttk.Scrollbar(info_frame,orient='vertical',command=info.yview)
+            info.configure(yscrollcommand=info_scroll.set); info_scroll.pack(side='right',fill='y'); info.pack(side='left',fill='x',expand=True)
+            info.insert('1.0','UNVERIFIED INTERPRETATION — compare with the PDF. Claim numbers identify unknowns for your notes:\n'+'\n'.join(str(i)+': '+json.dumps(claim,ensure_ascii=False) for i,claim in enumerate(claims,1))); info.configure(state='disabled')
+        else: unknowns=[]
         draft_frame=ttk.Frame(dialog); draft_frame.pack(fill='both',expand=True,padx=14,pady=5)
         rules_view=tk.Text(draft_frame,wrap='word',height=6); bar=ttk.Scrollbar(draft_frame,orient='vertical',command=rules_view.yview)
         rules_view.configure(yscrollcommand=bar.set); bar.pack(side='right',fill='y'); rules_view.pack(fill='both',expand=True)
@@ -387,8 +439,11 @@ class ResearchApp:
         for row,label,var in [(0,'Starting cash (USD)',cash),(1,'Fee (basis points)',fee),(2,'Slippage (basis points)',slip)]:
             ttk.Label(form,text=label).grid(row=row,column=0,sticky='w')
             ttk.Entry(form,textvariable=var,width=14).grid(row=row,column=1,padx=8,pady=2)
-        ttk.Label(dialog,text='Explain how this rule relates to the paper, including any differences (at least 40 characters):').pack(anchor='w',padx=14)
+        ttk.Label(dialog,text='Explain how the rules relate to the paper, differences, and how each unknown affects this test (at least 40 characters):').pack(anchor='w',padx=14)
         notes=tk.Text(dialog,height=3,wrap='word'); notes.pack(fill='x',padx=14)
+        unknowns_confirmed=tk.BooleanVar(value=False)
+        if unknowns:
+            ttk.Checkbutton(dialog,text='I reviewed the material unknowns and described their effects on this test in my notes.',variable=unknowns_confirmed).pack(anchor='w',padx=14)
         confirmed=tk.BooleanVar(value=False)
         ttk.Checkbutton(dialog,text='I checked the paper, rule, data and assumptions. This is only a historical simulation.',variable=confirmed).pack(anchor='w',padx=14,pady=4)
         reviewed={'signature':None}
@@ -398,7 +453,7 @@ class ResearchApp:
         def capture_confirmation(*_args):
             reviewed['signature']=signature() if confirmed.get() else None
         confirmed.trace_add('write',capture_confirmation)
-        for variable in (cash,fee,slip): variable.trace_add('write',lambda *_args: confirmed.set(False))
+        for variable in (cash,fee,slip,unknowns_confirmed): variable.trace_add('write',lambda *_args: confirmed.set(False))
         def edited(widget):
             def changed(_event):
                 if widget.edit_modified():
@@ -411,13 +466,15 @@ class ResearchApp:
         def run():
             if self.busy: return
             try:
-                if (self.paper_path!=paper or self.drafts.get(paper)!=draft or self.draft_sources.get(paper)!=paper_hash or
-                    self.proposals.get(paper)!=proposal):
+                if (self.paper_path!=paper or self.proposals.get(paper)!=proposal or self.proposal_handoffs.get(paper)!=handoff or
+                    (handoff is not None and self.structured_drafts.get(paper)!=interpretation) or
+                    (handoff is None and (self.drafts.get(paper)!=draft or self.draft_sources.get(paper)!=paper_hash))):
                     raise ValueError('The selected paper or draft changed. Reopen the review.')
                 if not confirmed.get(): raise ValueError('Confirm your paper, rule and data review first.')
                 if reviewed['signature']!=signature(): raise ValueError('The rules, data or assumptions changed. Review and confirm again.')
                 explanation=notes.get('1.0','end').strip()
                 if len(explanation)<40: raise ValueError('Add at least 40 characters explaining the mapping and differences.')
+                if unknowns and not unknowns_confirmed.get(): raise ValueError('Confirm that you reviewed the material unknowns and described their effects in your notes.')
                 if data['path'] is None or data['sha256'] is None: raise ValueError('Choose a daily CSV first.')
                 from backtest import validate_rules
                 rules=validate_rules(parse_rules_json(rules_view.get('1.0','end')))
@@ -436,6 +493,9 @@ class ResearchApp:
             def operation():
                 from backtest import run_backtest
                 if file_sha256(paper)!=paper_hash: raise ValueError('The PDF changed since the AI draft. Read it again.')
+                if handoff is not None:
+                    from interpretation_handoff import verify_handoff_proposal
+                    if verify_handoff_proposal(handoff)!=handoff: raise ValueError('The interpretation or candidate changed.')
                 if file_sha256(path)!=source_hash: raise ValueError('The CSV changed since selection. Choose it and review again.')
                 result=run_backtest(path,rules,starting_cash=initial,fee_bps=fees,slippage_bps=slippage)
                 if file_sha256(path)!=source_hash or file_sha256(paper)!=paper_hash:
@@ -443,7 +503,7 @@ class ResearchApp:
                 return result
             def done(result):
                 dialog.destroy()
-                self.show_backtest_result(result,paper,path,explanation,paper_hash,source_hash,draft,proposal,initial,fees,slippage)
+                self.show_backtest_result(result,paper,path,explanation,paper_hash,source_hash,draft,proposal,initial,fees,slippage,handoff=handoff,interpretation=interpretation)
             self._start('Running the historical simulation…',operation,done,on_error=dialog_status.set)
             def restore():
                 if not dialog.winfo_exists(): return
@@ -458,7 +518,7 @@ class ResearchApp:
             else: dialog.destroy()
         dialog.protocol('WM_DELETE_WINDOW',close)
 
-    def show_backtest_result(self, result, paper, data, notes, paper_hash, csv_hash, draft, proposal, initial, fees, slippage):
+    def show_backtest_result(self, result, paper, data, notes, paper_hash, csv_hash, draft, proposal, initial, fees, slippage, *, handoff=None, interpretation=None):
         if result.get('csv_sha256')!=csv_hash:
             raise ValueError('The simulated data does not match the selected CSV.')
         record={'format_version':1,'kind':'historical_research_simulation',
@@ -469,6 +529,9 @@ class ResearchApp:
                 'assumptions':{'starting_cash_usd':initial,'fee_bps':fees,'slippage_bps':slippage},
                 'simulation':result,
                 'notice':'Research simulation only. AI interpretation and paper mapping are unverified. Not an approval to trade; no orders were sent.'}
+        if handoff is not None:
+            record['structured_interpretation']=interpretation
+            record['interpretation_handoff']=handoff
         # Ensure the snapshot can be saved before presenting it as a complete result.
         snapshot=json.dumps(record,ensure_ascii=False,allow_nan=False)
         self.backtest_results[paper]=json.loads(snapshot)
@@ -486,7 +549,7 @@ class ResearchApp:
             self.loaded_run=loaded
             self.display_backtest_result(loaded['record'])
             self.status.set('Saved result checked against its paper, data and simulation. No orders were placed.')
-            self.show_text('Saved result: '+str(loaded['run_path'])+'\n\n'+loaded['notice']+'\n\n'+self.details.get('1.0','end-1c'))
+            self.show_text('Saved result: '+str(loaded['run_path'])+'\n\n'+loaded['notice']+'\n\nReopening checks PDF and CSV hashes and reproduces the simulated rules. It does not check saved interpretation text, AI proposal or review notes for changes or confirm that they match the paper.\n\n'+self.details.get('1.0','end-1c'))
         self._start('Checking and reopening the saved result…',operation,done)
 
     def view_backtest_result(self):
@@ -512,7 +575,7 @@ class ResearchApp:
                'Rules actually simulated:\n'+json.dumps(result['rules'],indent=2,ensure_ascii=False),
                'Your mapping notes: '+notes, str(result['notice']),
                'CSV dates may have gaps. Adjustments and corporate actions are not verified; modeled fills and costs are illustrative. This does not prove paper reproduction or profitability. Paper execution is not implemented yet.']
-        self.status.set('Historical simulation complete; no orders were placed.')
+        self.status.set('Historical simulation complete; results are conditional on your review and assumptions. No orders were placed.')
         self.show_text('\n\n'.join(lines))
 
     def save_backtest_result(self):
