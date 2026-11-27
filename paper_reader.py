@@ -2,7 +2,7 @@
 from pathlib import Path
 
 
-def extract_pdf(path):
+def extract_pdf_with_page_count(path):
     try:
         import pymupdf
     except ImportError:
@@ -22,4 +22,9 @@ def extract_pdf(path):
         raise
     except Exception:
         raise ValueError('Could not read this PDF. Check that it is a valid, unlocked PDF.') from None
-    return '\n\n'.join(pages)
+    return '\n\n'.join(pages),len(pages)
+
+
+def extract_pdf(path):
+    """Preserve the original text-only interface for existing workflows."""
+    return extract_pdf_with_page_count(path)[0]

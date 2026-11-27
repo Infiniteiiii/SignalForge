@@ -54,6 +54,7 @@ class ResearchApp:
         self.window=window
         self.paper_path=None
         self.drafts={}
+        self.structured_drafts={}
         self.draft_sources={}
         self.proposals={}
         self.backtest_results={}
@@ -74,13 +75,15 @@ class ResearchApp:
         ttk.Label(paper,textvariable=self.paper_label,wraplength=620).pack(side='left',padx=10)
 
         research=ttk.LabelFrame(panel,text='2. Local AI draft',padding=10); research.pack(fill='x',pady=(0,8))
-        self.read_button=ttk.Button(research,text='Read with Ollama',command=self.read_paper)
+        research_row=ttk.Frame(research); research_row.pack(anchor='w')
+        self.read_button=ttk.Button(research_row,text='Read with Ollama',command=self.read_paper)
         self.read_button.pack(side='left')
-        self.view_button=ttk.Button(research,text='View draft',command=self.view_draft)
+        self.view_button=ttk.Button(research_row,text='View draft',command=self.view_draft)
         self.view_button.pack(side='left',padx=(8,0))
-        self.save_button=ttk.Button(research,text='Save draft',command=self.save_draft)
+        self.save_button=ttk.Button(research_row,text='Save draft',command=self.save_draft)
         self.save_button.pack(side='left',padx=(8,0))
-        ttk.Label(research,text='Unverified; save to keep.',wraplength=250).pack(side='left',padx=10)
+        self.structured_button=ttk.Button(research_row,text='Structured interpretation',command=self.structured_dialog)
+        self.structured_button.pack(side='left',padx=(8,0))
 
         future=ttk.LabelFrame(panel,text='3. Historical backtest',padding=10); future.pack(fill='x',pady=(0,8))
         actions=ttk.Frame(future); actions.pack(anchor='w')
@@ -128,7 +131,7 @@ class ResearchApp:
     def _start(self, label, operation, done, on_error=None):
         if self.busy: return
         self.busy=True
-        for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.propose_button,self.backtest_button,self.view_result_button,self.save_result_button,self.open_result_button,self.check_button,self.preview_button): button.configure(state='disabled')
+        for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.structured_button,self.propose_button,self.backtest_button,self.view_result_button,self.save_result_button,self.open_result_button,self.check_button,self.preview_button): button.configure(state='disabled')
         self.status.set(label)
         def worker():
             try: self.messages.put((done,operation(),None,on_error))
@@ -140,7 +143,7 @@ class ResearchApp:
         except queue.Empty: pass
         else:
             self.busy=False
-            for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.propose_button,self.backtest_button,self.view_result_button,self.save_result_button,self.open_result_button,self.check_button,self.preview_button): button.configure(state='normal')
+            for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.structured_button,self.propose_button,self.backtest_button,self.view_result_button,self.save_result_button,self.open_result_button,self.check_button,self.preview_button): button.configure(state='normal')
             if error is not None:
                 self.status.set('Operation stopped. Please try again.')
                 message=str(error) if isinstance(error,ValueError) else 'The operation could not be completed. Please check the selected paper or connection and try again.'
@@ -213,6 +216,96 @@ class ResearchApp:
         except OSError:
             self.status.set('The draft could not be fully saved. Check the location and try a new filename.'); return
         self.status.set('Draft saved: '+str(path))
+
+    def structured_dialog(self):
+        if self.busy: return
+        dialog=tk.Toplevel(self.window); dialog.title('Structured interpretation'); dialog.geometry('530x220'); dialog.minsize(490,200)
+        ttk.Label(dialog,text='Create or reopen a structured interpretation of the selected PDF. Claims and page references need your review. This does not run a backtest.',wraplength=480).pack(anchor='w',padx=14,pady=12)
+        row=ttk.Frame(dialog); row.pack(anchor='w',padx=14,pady=4)
+        for label,action in (('Generate',self.interpret_structured),('View',self.view_structured),('Save',self.save_structured),('Open',self.open_structured)):
+            ttk.Button(row,text=label,command=lambda fn=action:(dialog.destroy(),fn())).pack(side='left',padx=(0,8))
+        ttk.Label(dialog,text='Results appear in the main window. To reopen a saved interpretation, select its matching PDF first.',wraplength=480).pack(anchor='w',padx=14,pady=12)
+
+    def interpret_structured(self):
+        if self.busy: return
+        paper=self.paper_path
+        if paper is None: self.status.set('Choose a PDF first.'); return
+        def operation():
+            from paper_reader import extract_pdf_with_page_count
+            from ollama import interpret_structured
+            from strategy_spec import bind_strategy_spec
+            before=file_sha256(paper)
+            text,pages=extract_pdf_with_page_count(paper)
+            spec=interpret_structured(text,page_count=pages)
+            if file_sha256(paper)!=before: raise ValueError('The PDF changed while it was being interpreted. Please try again.')
+            return bind_strategy_spec(spec,source_sha256=before,page_count=pages)
+        def done(bound):
+            if self.paper_path!=paper: raise ValueError('The selected paper changed. Please try again.')
+            self.structured_drafts[paper]=bound
+            self._show_structured(paper,bound)
+        self._start('Creating an unverified paper interpretation…',operation,done)
+
+    def _checked_structured(self, paper, bound):
+        from paper_reader import extract_pdf_with_page_count
+        from strategy_spec import verify_bound_spec
+        before=file_sha256(paper)
+        _,pages=extract_pdf_with_page_count(paper)
+        if file_sha256(paper)!=before: raise ValueError('The PDF changed during verification. Please try again.')
+        return verify_bound_spec(bound,source_sha256=before,page_count=pages)
+
+    def _show_structured(self,paper,bound):
+        from strategy_spec import strategy_spec_warnings, NOTICE
+        spec=bound['spec']
+        lines=['AI interpretation for: '+str(paper), NOTICE, 'UNVERIFIED: compare every claim and page reference with the original PDF. This is not an executable strategy or backtest.', 'Title: '+str(spec['title'] or 'Not identified')]
+        for claim in spec['claims']:
+            pages=', '.join(str(page) for page in claim['pages']) or 'not provided'
+            lines.append(claim['topic']+' — '+claim['status'].replace('_',' ')+' — physical PDF pages: '+pages+'\n'+claim['statement'])
+        warnings=strategy_spec_warnings(spec)
+        if warnings: lines.append('Review notes:\n'+'\n'.join(warnings))
+        self.status.set('Paper interpretation ready for review; page references are unverified.')
+        self.show_text('\n\n'.join(lines))
+
+    def view_structured(self):
+        if self.busy: return
+        paper=self.paper_path; bound=self.structured_drafts.get(paper)
+        if bound is None: self.status.set('Interpret this PDF or open an interpretation first.'); return
+        def done(checked):
+            if self.paper_path!=paper or self.structured_drafts.get(paper)!=bound: raise ValueError('The selected paper or interpretation changed.')
+            self._show_structured(paper,checked)
+        self._start('Checking the interpretation against the selected PDF…',lambda:self._checked_structured(paper,bound),done)
+
+    def save_structured(self):
+        if self.busy: return
+        paper=self.paper_path; bound=self.structured_drafts.get(paper)
+        if bound is None: self.status.set('Interpret this PDF or open an interpretation first.'); return
+        name=filedialog.asksaveasfilename(title='Save paper interpretation',defaultextension='.json',filetypes=[('JSON files','*.json')])
+        if not name: return
+        target=Path(name)
+        if target.suffix.lower()!='.json': self.status.set('Choose a .json filename.'); return
+        def operation():
+            checked=self._checked_structured(paper,bound)
+            try:
+                with target.open('x',encoding='utf-8') as stream: json.dump(checked,stream,indent=2,ensure_ascii=False,allow_nan=False)
+            except FileExistsError: raise ValueError('That file exists; choose a new name. Nothing was overwritten.') from None
+            return target
+        def done(path): self.status.set('Interpretation saved: '+str(path))
+        self._start('Checking and saving the interpretation…',operation,done)
+
+    def open_structured(self):
+        if self.busy: return
+        paper=self.paper_path
+        if paper is None: self.status.set('Choose the matching PDF first.'); return
+        name=filedialog.askopenfilename(title='Open paper interpretation',filetypes=[('JSON files','*.json')])
+        if not name: return
+        def operation():
+            path=Path(name)
+            if path.stat().st_size>2_000_000: raise ValueError('The interpretation file is too large.')
+            return self._checked_structured(paper,parse_rules_json(path.read_text(encoding='utf-8')))
+        def done(bound):
+            if self.paper_path!=paper: raise ValueError('The selected PDF changed. Try again.')
+            self.structured_drafts[paper]=bound
+            self._show_structured(paper,bound)
+        self._start('Checking the saved interpretation and PDF…',operation,done)
 
     def propose_backtest_rules(self):
         if self.busy: return

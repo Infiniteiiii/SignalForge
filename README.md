@@ -11,6 +11,9 @@ deterministic risk limits.
 The Windows desktop app can:
 
 - Extract text from a selected PDF and ask a local Ollama model for a draft.
+- Create, save and reopen a structured interpretation of a paper, including
+  unverified claims, inferences, unknowns and suggested physical-page references,
+  even when the backtester cannot execute its idea.
 - Ask Ollama for a structured rule proposal, show it for human review, and run
   supported rules against a user-supplied daily OHLCV CSV.
 - Save a historical result and reopen it by checking its input hashes and
@@ -47,7 +50,8 @@ PDF → text extraction → local Ollama draft and rule proposal
 ```
 
 `app.py` provides the desktop workflow. `paper_reader.py` extracts PDF text;
-`ollama.py` calls the local model; `backtest.py` validates and simulates the
+`ollama.py` calls the local model; `strategy_spec.py` validates descriptive
+research records without executing them; `backtest.py` validates and simulates the
 restricted rules; `saved_run.py` rechecks and reproduces saved results; and
 `paper_connection.py`, `paper_market_data.py` and `paper_preview.py` support the
 read-only paper-account preview. Generated Python is not executed.
@@ -71,8 +75,10 @@ Open **Start SignalForge.cmd**, or run:
 ```
 
 Choose a text-based PDF, select **Read with Ollama**, then **Propose rules with
-Ollama**. Review the proposal and assumptions before selecting **Review and
-backtest**. The UTF-8 CSV columns must be exactly
+Ollama**. Optionally use **Structured interpretation** to create or reopen a
+separate descriptive record. Suggested pages and claims need human review; the
+record does not itself create executable rules. Review the proposal and
+assumptions before selecting **Review and backtest**. The UTF-8 CSV columns must be exactly
 `date,open,high,low,close,volume`, with dates in `YYYY-MM-DD` order.
 
 Ollama is called directly at `http://127.0.0.1:11434` using `qwen3.5:9b` as
@@ -154,6 +160,6 @@ rules do not remove files that are already tracked.
    explicit start decision.
 4. Only later, design and separately review any live broker execution.
 
-The committed tests cover the local development helper. Other components do not
-yet have a comprehensive committed test suite. Do not commit private papers,
+The committed tests cover the local development helper and structured research
+descriptions. Other components do not yet have a comprehensive test suite. Do not commit private papers,
 data or credentials.
