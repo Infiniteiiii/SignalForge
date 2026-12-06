@@ -498,12 +498,15 @@ class ResearchApp:
                     if verify_handoff_proposal(handoff)!=handoff: raise ValueError('The interpretation or candidate changed.')
                 if file_sha256(path)!=source_hash: raise ValueError('The CSV changed since selection. Choose it and review again.')
                 result=run_backtest(path,rules,starting_cash=initial,fee_bps=fees,slippage_bps=slippage)
+                from backtest_analysis import analyze_backtest
+                analysis=analyze_backtest(path,result,fee_bps=fees,slippage_bps=slippage)
                 if file_sha256(path)!=source_hash or file_sha256(paper)!=paper_hash:
                     raise ValueError('The PDF or CSV changed during the backtest. The result was discarded.')
-                return result
-            def done(result):
+                return result,analysis
+            def done(completed):
+                result,analysis=completed
                 dialog.destroy()
-                self.show_backtest_result(result,paper,path,explanation,paper_hash,source_hash,draft,proposal,initial,fees,slippage,handoff=handoff,interpretation=interpretation)
+                self.show_backtest_result(result,paper,path,explanation,paper_hash,source_hash,draft,proposal,initial,fees,slippage,handoff=handoff,interpretation=interpretation,analysis=analysis)
             self._start('Running the historical simulation…',operation,done,on_error=dialog_status.set)
             def restore():
                 if not dialog.winfo_exists(): return
@@ -518,7 +521,7 @@ class ResearchApp:
             else: dialog.destroy()
         dialog.protocol('WM_DELETE_WINDOW',close)
 
-    def show_backtest_result(self, result, paper, data, notes, paper_hash, csv_hash, draft, proposal, initial, fees, slippage, *, handoff=None, interpretation=None):
+    def show_backtest_result(self, result, paper, data, notes, paper_hash, csv_hash, draft, proposal, initial, fees, slippage, *, handoff=None, interpretation=None, analysis=None):
         if result.get('csv_sha256')!=csv_hash:
             raise ValueError('The simulated data does not match the selected CSV.')
         record={'format_version':1,'kind':'historical_research_simulation',
@@ -529,6 +532,8 @@ class ResearchApp:
                 'assumptions':{'starting_cash_usd':initial,'fee_bps':fees,'slippage_bps':slippage},
                 'simulation':result,
                 'notice':'Research simulation only. AI interpretation and paper mapping are unverified. Not an approval to trade; no orders were sent.'}
+        if analysis is not None:
+            record['analysis']=analysis
         if handoff is not None:
             record['structured_interpretation']=interpretation
             record['interpretation_handoff']=handoff
@@ -575,7 +580,12 @@ class ResearchApp:
                'Rules actually simulated:\n'+json.dumps(result['rules'],indent=2,ensure_ascii=False),
                'Your mapping notes: '+notes, str(result['notice']),
                'CSV dates may have gaps. Adjustments and corporate actions are not verified; modeled fills and costs are illustrative. This does not prove paper reproduction or profitability. Paper execution is not implemented yet.']
-        self.status.set('Historical simulation complete; results are conditional on your review and assumptions. No orders were placed.')
+        if record.get('analysis') is not None:
+            from backtest_analysis import format_analysis
+            lines.insert(1,format_analysis(record['analysis']))
+        else:
+            lines.insert(1,'This older result has no comparison report. Run a reviewed backtest again to add analysis.')
+        self.status.set('Backtest and analysis complete; review the comparisons and limitations. No orders were placed.' if record.get('analysis') is not None else 'Historical simulation complete; no comparison report is stored. No orders were placed.')
         self.show_text('\n\n'.join(lines))
 
     def save_backtest_result(self):

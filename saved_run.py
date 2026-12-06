@@ -66,6 +66,15 @@ def load_run(path):
                            fee_bps=assumptions['fee_bps'],slippage_bps=assumptions['slippage_bps'])
         if fresh!=simulation:
             raise ValueError('The saved simulation does not reproduce with its rules and data.')
+        if 'analysis' in record:
+            from backtest_analysis import analyze_backtest, analysis_measurements
+            analysis=analyze_backtest(csv_path,fresh,fee_bps=assumptions['fee_bps'],slippage_bps=assumptions['slippage_bps'])
+            expected=json.dumps(analysis_measurements(analysis),sort_keys=True,allow_nan=False)
+            stored=json.dumps(analysis_measurements(record['analysis']),sort_keys=True,allow_nan=False)
+            if expected!=stored:
+                raise ValueError('The saved analysis does not reproduce with its data and assumptions.')
+            # Refresh explanatory prose without trusting saved/edited claims.
+            record['analysis']=analysis
         if _sha(paper_path)!=paper['sha256'] or _sha(csv_path)!=csv['sha256'] or _sha(path)!=hashlib.sha256(raw).hexdigest():
             raise ValueError('The saved run or its inputs changed while checking.')
         return {'record':record,'run_path':str(path),'run_sha256':hashlib.sha256(raw).hexdigest(),

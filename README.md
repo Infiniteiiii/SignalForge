@@ -17,8 +17,10 @@ The Windows desktop app can:
 - Use a structured interpretation as context for an Ollama rule proposal,
   carrying unknowns into human review; run supported rules against a
   user-supplied daily OHLCV CSV.
+- Automatically compare a backtest with buy and hold, show an earlier/later
+  breakdown and rerun the same rules with higher illustrative costs.
 - Save a historical result and reopen it by checking its input hashes and
-  reproducing the simulation. Saved interpretation text, AI proposals and
+  reproducing the simulation and any stored comparison report. Saved interpretation text, AI proposals and
   review notes are not checked for changes when reopened.
 - Check an Alpaca paper account and display a **read-only** preview using
   completed IEX daily bars and an explicitly entered symbol and limits.
@@ -55,7 +57,8 @@ PDF → text extraction → local Ollama draft and rule proposal
 `ollama.py` calls the local model; `strategy_spec.py` validates descriptive
 research records without executing them; `interpretation_handoff.py` binds the
 interpretation and proposed rules to the source paper during review; `backtest.py` validates and simulates the
-restricted rules; `saved_run.py` rechecks and reproduces saved results; and
+restricted rules; `backtest_analysis.py` adds comparisons using the same engine;
+`saved_run.py` rechecks and reproduces saved results; and
 `paper_connection.py`, `paper_market_data.py` and `paper_preview.py` support the
 read-only paper-account preview. Generated Python is not executed.
 
@@ -84,6 +87,29 @@ for the proposal and its unknowns are shown during review. Suggested pages and
 claims need human review; the record does not itself create executable rules. Review the proposal and
 assumptions before selecting **Review and backtest**. The UTF-8 CSV columns must be exactly
 `date,open,high,low,close,volume`, with dates in `YYYY-MM-DD` order.
+
+
+The result screen includes the analysis automatically; use **Save result** to keep
+it. Buy and hold buys whole shares at the second CSV row's open after the first
+completed close, using the same starting cash, fees and slippage. Both strategy
+and benchmark finish marked at the final close, retaining any open position;
+closing liquidation costs are not charged.
+
+For at least four CSV rows, the earlier/later breakdown splits near 70% of rows
+with at least two rows per part. It carries positions and indicator history
+across the split; later returns start at the preceding close. This is a
+breakdown of one continuous run, **not an independent holdout**. It does not
+search for parameters or establish that later data was unseen during research.
+The higher-cost scenario reruns the same rules with five additional basis
+points each for fees and slippage per fill, capped at the engine's 1,000-bps
+limits, and reports the actual costs used. If those costs make a modeled fill
+impossible, the report marks that scenario unavailable and preserves the base
+result. Drawdowns use closing equity only.
+
+Saved numerical reports are reproduced when opened; altered measurements are
+rejected and explanatory text is refreshed from the current version. Older
+saved results without analysis still open and can be rerun to add a report.
+These comparisons do not approve a strategy for trading.
 
 Ollama is called directly at `http://127.0.0.1:11434` using `qwen3.5:9b` as
 configured in `ollama.py`; it does not configure or redirect ChatGPT or Codex.
@@ -164,6 +190,6 @@ rules do not remove files that are already tracked.
    explicit start decision.
 4. Only later, design and separately review any live broker execution.
 
-The committed tests cover the local development helper and structured research
-descriptions. Other components do not yet have a comprehensive test suite. Do not commit private papers,
+The committed tests cover the local development helper, structured research
+descriptions, interpretation handoff, comparison reports and report reopening. Other components do not yet have a comprehensive test suite. Do not commit private papers,
 data or credentials.
