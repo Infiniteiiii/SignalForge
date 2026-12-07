@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 import json
 import re
 import time
+import threading
 import uuid
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -72,13 +73,20 @@ class PaperBroker:
         self.__opener=_opener if _opener is not None else build_opener(ProxyHandler({}),_NoRedirect())
         self.__now=_now if _now is not None else lambda: datetime.now(timezone.utc)
 
+    def observer(self):
+        """Create an independently budgeted GET-only view for monitoring."""
+        return PaperObserver(self.__key,self.__secret,_opener=self.__opener,_now=self.__now)
+
+    def _request_timeout(self):
+        return 15
+
     def _request(self,base,path,*,payload=None):
         headers={'APCA-API-KEY-ID':self.__key,'APCA-API-SECRET-KEY':self.__secret,'Accept':'application/json'}
         if payload is not None: headers['Content-Type']='application/json'
         req=Request(base+path,headers=headers,method='POST' if payload is not None else 'GET',
                     data=json.dumps(payload).encode('utf-8') if payload is not None else None)
         try:
-            with self.__opener.open(req,timeout=15) as response:
+            with self.__opener.open(req,timeout=self._request_timeout()) as response:
                 if response.status not in ((200,201) if payload is not None else (200,)):
                     raise ValueError('Unexpected response.')
                 raw=response.read(MAX_BYTES+1)
@@ -228,3 +236,50 @@ class PaperBroker:
         import paper_market_data
         return paper_market_data.collect(self.__key,self.__secret,symbol=symbol,start_date=start_date,
                                          _opener=self.__opener,_now=self.__now())
+
+
+class PaperObserver(PaperBroker):
+    """GET-only monitor client with a finite per-refresh request/time budget."""
+    read_only=True
+
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self._refresh_lock=threading.Lock()
+        self._deadline=None
+        self._request_count=0
+
+    def begin_refresh(self,seconds=25):
+        if type(seconds) not in (int,float) or not 1<=seconds<=30:
+            raise ValueError('Monitor network budget must be between 1 and 30 seconds.')
+        if not self._refresh_lock.acquire(blocking=False):
+            raise ValueError('A refresh is already in progress for this monitor.')
+        self._deadline=time.monotonic()+seconds
+        self._request_count=0
+
+    def end_refresh(self):
+        self._deadline=None
+        if self._refresh_lock.locked(): self._refresh_lock.release()
+
+    def _request_timeout(self):
+        if self._deadline is None or time.monotonic()>=self._deadline:
+            raise ValueError('The monitor network budget expired or was not started.')
+        return min(10,self._deadline-time.monotonic())
+
+    def _request(self,base,path,*,payload=None):
+        if payload is not None:
+            raise ValueError('The paper monitor cannot send orders or other POST requests.')
+        if base not in (PAPER,DATA):
+            raise ValueError('The paper monitor uses only the fixed paper/data endpoints.')
+        self._request_count+=1
+        if self._request_count>16:
+            raise ValueError('The monitor exceeded its read-request budget.')
+        self._request_timeout()
+        result=super()._request(base,path)
+        self._request_timeout()
+        return result
+
+    def submit_limit(self,*args,**kwargs):
+        raise ValueError('The paper monitor cannot submit orders.')
+
+    def completed_bars(self,*args,**kwargs):
+        raise ValueError('The paper monitor reads account and order state only.')

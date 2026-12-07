@@ -32,6 +32,7 @@ outputs/
 results/
 runs/
 reports/
+signalforge-paper-monitor*.json
 *.pdf
 *.csv
 *.parquet

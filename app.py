@@ -131,6 +131,7 @@ class ResearchApp:
         paper_menu=tk.Menu(self.preview_button,tearoff=False)
         paper_menu.add_command(label='Read-only strategy preview…',command=self.preview_saved_strategy)
         paper_menu.add_command(label='Manual paper pilot…',command=self.paper_pilot_dialog)
+        paper_menu.add_command(label='Monitor paper session…',command=self.paper_monitor_dialog)
         paper_menu.add_command(label='Stop and reconcile existing pilot…',command=self.recover_paper_pilot)
         self.preview_button.configure(menu=paper_menu)
         ttk.Label(paper_account,text='Credentials stay in memory and are cleared from these fields after use. Paper orders require a separate explicit pilot confirmation.',wraplength=740).grid(row=2,column=0,columnspan=3,sticky='w',pady=(6,0))
@@ -801,6 +802,107 @@ class ResearchApp:
             self.status.set('Paper recovery checked; no new intents enabled. No order was submitted.')
         self._start('Stopping and reconciling the existing account-bound paper journal…',operation,done)
 
+    def paper_monitor_dialog(self, broker=None):
+        if self.busy: return
+        if broker is None:
+            key,secret=self.key.get(),self.secret.get()
+            self.key.set(''); self.secret.set('')
+            if not key or not secret:
+                self.status.set('Enter paper credentials to monitor an existing pilot. Monitoring never submits orders.'); return
+        def operation():
+            from paper_broker import PaperObserver
+            from paper_monitor import connect
+            observer=broker.observer() if broker is not None else PaperObserver(key,secret)
+            return observer,connect(observer)
+        def done(value): self.show_paper_monitor(*value)
+        self._start('Opening the existing paper-session monitor…',operation,done)
+
+    def show_paper_monitor(self, observer, session):
+        from paper_monitor import NOTICE
+        shell=tk.Toplevel(self.window); shell.title('Paper session monitor'); shell.geometry('850x720')
+        panel=ttk.Frame(shell,padding=14); panel.pack(fill='both',expand=True)
+        ttk.Label(panel,text='Paper session monitor',font=('Segoe UI',15,'bold')).pack(anchor='w')
+        ttk.Label(panel,text='Reads broker account and order state; never submits or cancels orders. Risk issues or failed reads can stop NEW local intents. Pause/close stops watching only.',wraplength=800).pack(anchor='w',pady=6)
+        ttk.Label(panel,text='Fixed session equity baseline: $'+session['baseline']+' · Account …'+session['account_id'][-8:],wraplength=800).pack(anchor='w')
+        state={'watching':False,'refreshing':False,'exporting':False,'timer':None,'report':None,'closed':False}
+        message=tk.StringVar(value='No background snapshots have been recorded yet.')
+        ttk.Label(panel,textvariable=message,wraplength=800).pack(anchor='w',pady=5)
+        row=ttk.Frame(panel); row.pack(anchor='w',pady=5)
+        interval=tk.StringVar(value='60')
+        ttk.Label(row,text='Refresh seconds').pack(side='left')
+        ttk.Combobox(row,textvariable=interval,values=('30','60','300'),state='readonly',width=6).pack(side='left',padx=6)
+        output_frame=ttk.Frame(panel); output_frame.pack(fill='both',expand=True,pady=6)
+        output=tk.Text(output_frame,wrap='word',state='disabled')
+        scrollbar=ttk.Scrollbar(output_frame,orient='vertical',command=output.yview)
+        output.configure(yscrollcommand=scrollbar.set); scrollbar.pack(side='right',fill='y'); output.pack(side='left',fill='both',expand=True)
+        output.configure(state='normal'); output.insert('1.0',NOTICE); output.configure(state='disabled')
+        def cancel_timer():
+            if state['timer'] is not None:
+                try: shell.after_cancel(state['timer'])
+                except tk.TclError: pass
+                state['timer']=None
+        def pause():
+            state['watching']=False; cancel_timer()
+            message.set('Watching paused. A running read may finish. The pilot, outstanding orders and positions are not canceled or stopped by Pause.')
+        def schedule(delay=None):
+            cancel_timer()
+            if state['watching'] and not state['closed']:
+                state['timer']=shell.after(delay if delay is not None else int(interval.get())*1000,refresh)
+        def refresh():
+            cancel_timer()
+            if state['closed'] or state['refreshing'] or state['exporting']: return
+            if self.busy:
+                schedule(1000); message.set('Waiting for the current app operation before refreshing.'); return
+            state['refreshing']=True
+            message.set('Reading paper account/order state…')
+            def operation():
+                from paper_monitor import refresh
+                return refresh(session,observer)
+            def done(report):
+                state['refreshing']=False; state['report']=report
+                from paper_monitor import format_report
+                output.configure(state='normal'); output.delete('1.0','end'); output.insert('1.0',format_report(report)); output.configure(state='disabled')
+                latest=report['latest_observation']['payload']
+                if not latest['refresh_ok']:
+                    pause(); message.set('Refresh failed; automatic watching paused. Inspect the recorded issue and broker dashboard before retrying.')
+                else:
+                    message.set(('Watching automatically. ' if state['watching'] else 'Refresh complete; automatic watching is paused. ')+('Attention required; see the report.' if latest['issues'] else 'No issue detected in this non-atomic snapshot.'))
+                    schedule()
+            def failed(text):
+                state['refreshing']=False; pause(); message.set(text+' Watching is paused; the last displayed account data is historical.')
+            self._start('Refreshing the paper-session monitor…',operation,done,on_error=failed)
+        def start():
+            if state['closed'] or state['exporting']: return
+            state['watching']=True
+            if not state['refreshing']: refresh()
+        ttk.Button(row,text='Start watching',command=start).pack(side='left',padx=4)
+        ttk.Button(row,text='Pause watching',command=pause).pack(side='left',padx=4)
+        ttk.Button(row,text='Refresh now',command=refresh).pack(side='left',padx=4)
+        def export():
+            if self.busy or state['refreshing'] or state['exporting']:
+                message.set('Wait for the current operation to finish before exporting.'); return
+            if state['report'] is None: message.set('Refresh the monitor before exporting.'); return
+            pause()
+            name=filedialog.asksaveasfilename(parent=shell,title='Export private paper monitor report',defaultextension='.json',initialfile='signalforge-paper-monitor.json',filetypes=[('JSON files','*.json')])
+            if not name: return
+            if Path(name).suffix.lower()!='.json': message.set('Choose a .json filename.'); return
+            report=state['report']; state['exporting']=True
+            def operation():
+                with Path(name).open('x',encoding='utf-8') as stream:
+                    json.dump(report,stream,indent=2,ensure_ascii=False,allow_nan=False)
+            def done(_value): state['exporting']=False; message.set('Private report saved: '+str(name)+'. Watching remains paused.')
+            def failed(_text): state['exporting']=False; message.set('Report could not be saved completely. Choose a new filename; existing files are not overwritten. Watching remains paused.')
+            self._start('Exporting the private paper monitor report…',operation,done,on_error=failed)
+        ttk.Button(panel,text='Export snapshot report',command=export).pack(anchor='w',pady=4)
+        ttk.Label(panel,text='Export includes account identity, balances and recent order records. Store it privately. Account change and sampled drawdown are not verified strategy performance.',wraplength=800).pack(anchor='w',pady=4)
+        def close():
+            pause()
+            if state['refreshing'] or state['exporting']:
+                message.set('Watching paused. Wait for the running read/export to finish before closing.'); return
+            state['closed']=True; shell.destroy()
+        shell.protocol('WM_DELETE_WINDOW',close)
+        refresh()
+
     def paper_pilot_dialog(self):
         if self.busy: return
         name=filedialog.askopenfilename(title='Choose a saved validation report whose conditions were met',filetypes=[('JSON files','*.json')])
@@ -857,7 +959,7 @@ class ResearchApp:
                 state['broker'],state['session']=value
                 from paper_pilot import status
                 show_state(status(state['session']))
-                for button in (start_button,prepare_button,reconcile_button,stop_button): button.configure(state='normal')
+                for button in (start_button,prepare_button,reconcile_button,stop_button,monitor_button): button.configure(state='normal')
                 message.set('Connected. Inspect stored state. Start enables new intents; each order still needs a fresh review and explicit confirmation.')
             def failed(text):
                 for entry in entries: entry.configure(state='normal')
@@ -894,6 +996,7 @@ class ResearchApp:
                 message.set('Could not confirm the local stop. Check the Alpaca paper dashboard and retry stopping.')
                 return False
         stop_button=ttk.Button(row,text='Stop new intents',command=stop,state='disabled'); stop_button.pack(side='left')
+        monitor_button=ttk.Button(row,text='Monitor',command=lambda:self.paper_monitor_dialog(broker=state['broker']),state='disabled'); monitor_button.pack(side='left',padx=8)
         order_form=ttk.Frame(panel); order_form.pack(anchor='w',pady=5)
         quantity=tk.StringVar(value='1'); price=tk.StringVar()
         for column,(label,variable) in enumerate((('Whole-share quantity',quantity),('Limit price (USD, at least $1)',price))):

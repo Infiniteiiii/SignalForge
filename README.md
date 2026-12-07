@@ -24,6 +24,8 @@ The Windows desktop app can:
 - Save a historical result and reopen it by checking its input hashes and
   reproducing the simulation and any stored comparison report. Saved interpretation text, AI proposals and
   review notes are not checked for changes when reopened.
+- Monitor an existing paper pilot with automatic GET-only account/order refresh,
+  local risk stops, durable observations and a private snapshot-report export.
 - Run an explicitly confirmed manual paper limit-order pilot from a reproduced
   validation report, with fixed limits, persistent order tracking and reconciliation.
 - Check an Alpaca paper account and display a **read-only** preview using
@@ -44,7 +46,8 @@ view, and may differ from the backtest data.
 **Scheduled paper automation and live trading are not implemented.** The manual
 pilot submits only after a concrete order is prepared and separately confirmed.
 `paper_broker.py`, `paper_journal.py` and `paper_pilot.py` implement this limited
-pilot; the older `paper_orders.py` market-order transport remains unused.
+pilot; `paper_monitor.py` and `monitor_store.py` add observations and reports.
+The older `paper_orders.py` market-order transport remains unused.
 
 ## Architecture
 
@@ -216,6 +219,58 @@ This pilot has offline fake-broker coverage. No real paper submission was made
 as part of implementation verification. There is no scheduler, live endpoint,
 automatic retry, emergency liquidation or multi-strategy execution system.
 
+## Paper-session monitoring
+
+Choose **Paper tools → Monitor paper session** and enter paper credentials in
+the main window, or select **Monitor** inside the connected manual pilot. It
+opens the existing account journal without requiring the research files.
+Credentials are cleared from the fields and held only in memory while open.
+
+The monitor performs an initial refresh. **Start watching** then repeats reads
+every 30, 60 or 300 seconds, measured from completion of the previous refresh.
+Refresh workers do not overlap. The separate observer client accepts GET only,
+uses fixed paper/data endpoints, and has a request-count and network-time budget.
+It never submits, cancels or retries a brokerage order. It reuses the existing
+reconciliation logic to update cumulative order state and compare broker
+positions. Account reads remain separate and can race fills/outside activity.
+
+Inactive/blocked accounts, unexpected positions, share-limit breaches, session
+losses and inconsistent reconciliation stop **new local intents**. Pending or
+unknown orders remain blocked. Failed account reads or reconciliation errors
+pause automatic watching; resumption is explicit. A stop cannot revoke an
+already in-flight request, cancel broker orders or close a holding. Use the
+paper dashboard to manage outstanding orders and positions.
+
+**Pause watching** and closing this monitor stop future reads only; they do not
+stop an otherwise running manual pilot. A read already in progress may finish
+and update local state. No watching or broker connection starts automatically
+when the app is reopened.
+
+A separate local observation database lives beside the account journal under
+`%LOCALAPPDATA%\SignalForge\paper`. It does not change the order-journal schema
+or reset its limits/baseline. Recording is bounded to 50,000 observations, 1 MB
+per observation and 64 MB of aggregate payloads. Capacity, corruption or save
+errors pause monitoring and attempt a local stop; no history is automatically
+deleted or overwritten. Database validation work grows with retained history.
+
+**Export snapshot report** saves the observations and summary as private JSON
+and pauses watching. It includes the account UUID, balances and recent order
+records. The default `signalforge-paper-monitor*.json` names are Git-ignored;
+keep renamed exports outside the repository too. Exports contain the last
+recorded data, which can be historical after an error, with actual account-read
+and observation timestamps. Recent details show the latest ten local intents;
+state counts cover the whole order journal at each sample.
+
+Account equity change is measured from the fixed pilot baseline and includes
+unrealized marks, fees, transfers and other account activity. It is **not
+verified strategy P&L**. Sampled drawdown starts at the first account observation
+and misses between-sample losses; the report records observation gaps. Cumulative
+filled quantities/average prices are broker-order snapshots, not a complete
+execution ledger. Editable local files cannot authenticate trading history.
+These reports help inspect a paper test and do not approve unattended or live
+execution. Full strategy attribution and unattended sizing/pricing policy remain
+future work.
+
 ## Local development assistant
 
 `tools/ollama_dev.py` is a separate, optional client for simple development
@@ -282,10 +337,11 @@ rules do not remove files that are already tracked.
 2. Strengthen validation beyond the implemented frozen-rule later-data checks:
    data quality, unseen-data provenance and broader independent evaluations.
 3. Extend the manual paper pilot with carefully reviewed session transitions,
-   broader operational handling and eventually scheduled paper execution.
+   broader operational handling, complete execution/performance attribution and
+   eventually scheduled paper execution with an explicit unattended policy.
 4. Only later, design and separately review any live broker execution.
 
 The committed tests cover the local development helper, structured research
 descriptions, interpretation handoff, comparison reports, report reopening and frozen-rule later-data validation, local service readiness, and the manual
-paper pilot using fake broker responses. Other components do not yet have a comprehensive test suite. Do not commit private papers,
+paper pilot and session monitor using fake broker responses. Other components do not yet have a comprehensive test suite. Do not commit private papers,
 data or credentials.
