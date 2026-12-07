@@ -55,6 +55,12 @@ def _period(simulation, start, stop):
 
 
 def analyze_backtest(csv_path, simulation, *, fee_bps, slippage_bps):
+    """Return comparison measurements without retaining extra equity ledgers."""
+    report, _stress = analyze_backtest_with_scenarios(csv_path, simulation, fee_bps=fee_bps, slippage_bps=slippage_bps)
+    return report
+
+
+def analyze_backtest_with_scenarios(csv_path, simulation, *, fee_bps, slippage_bps):
     """Compare an engine result with buy and hold and a fixed higher-cost rerun.
 
     Call with a freshly generated or reproduced engine result. Source hashes
@@ -103,13 +109,14 @@ def analyze_backtest(csv_path, simulation, *, fee_bps, slippage_bps):
         # An impossible modeled stress fill must not erase the valid base run.
         # Changed sources remain fatal and cannot be disguised as a diagnostic.
         check_source()
+        stress = None
         higher_cost['unavailable_reason'] = str(exc)
     else:
         if stress['csv_sha256'] != source_hash:
             raise ValueError('Analysis data changed during the cost scenario.')
         higher_cost['strategy'] = _period(stress, 0, size)
     check_source()
-    return {
+    report = {
         'format_version': 1, 'csv_sha256': source_hash,
         'split_date': simulation['equity'][split]['date'] if split is not None else None,
         'split_method': 'First 70% of CSV rows, bounded to at least two rows per part; continuous history.',
@@ -119,6 +126,7 @@ def analyze_backtest(csv_path, simulation, *, fee_bps, slippage_bps):
         'warmup_bars': max(feature['window'] or 1 for feature in simulation['rules']['features']) - 1,
         'notice': NOTICE,
     }
+    return report, stress
 
 
 def analysis_measurements(analysis):

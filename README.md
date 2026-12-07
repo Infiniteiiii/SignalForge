@@ -19,6 +19,8 @@ The Windows desktop app can:
   user-supplied daily OHLCV CSV.
 - Automatically compare a backtest with buy and hold, show an earlier/later
   breakdown and rerun the same rules with higher illustrative costs.
+- Freeze saved rules and explicit criteria, then evaluate them on a separate,
+  strictly later CSV and save a reproducible validation report.
 - Save a historical result and reopen it by checking its input hashes and
   reproducing the simulation and any stored comparison report. Saved interpretation text, AI proposals and
   review notes are not checked for changes when reopened.
@@ -58,7 +60,8 @@ PDF → text extraction → local Ollama draft and rule proposal
 research records without executing them; `interpretation_handoff.py` binds the
 interpretation and proposed rules to the source paper during review; `backtest.py` validates and simulates the
 restricted rules; `backtest_analysis.py` adds comparisons using the same engine;
-`saved_run.py` rechecks and reproduces saved results; and
+`saved_run.py` rechecks and reproduces saved results; `validation.py` freezes
+saved rules and evaluates later data; and
 `paper_connection.py`, `paper_market_data.py` and `paper_preview.py` support the
 read-only paper-account preview. Generated Python is not executed.
 
@@ -89,7 +92,7 @@ assumptions before selecting **Review and backtest**. The UTF-8 CSV columns must
 `date,open,high,low,close,volume`, with dates in `YYYY-MM-DD` order.
 
 
-The result screen includes the analysis automatically; use **Save result** to keep
+The result screen includes the analysis automatically; use **Results → Save backtest** to keep
 it. Buy and hold buys whole shares at the second CSV row's open after the first
 completed close, using the same starting cash, fees and slippage. Both strategy
 and benchmark finish marked at the final close, retaining any open position;
@@ -110,6 +113,36 @@ Saved numerical reports are reproduced when opened; altered measurements are
 rejected and explanatory text is refreshed from the current version. Older
 saved results without analysis still open and can be rerun to add a report.
 These comparisons do not approve a strategy for trading.
+
+
+## Later-data validation
+
+Use **Results → Validation → Run on later data**. Open an existing saved original
+backtest when asked. Enter the instrument and your minimum eligible bars,
+minimum completed round trips and maximum closing drawdown, then select
+**Freeze criteria** before choosing the later CSV. Defaults are editable
+examples, not recommended limits. Rules, starting cash, fees and slippage are
+copied from the reproduced original result and cannot be edited for this check.
+
+Choose a daily CSV whose dates are **all strictly after** the original period.
+Confirm that it matches the instrument, source and adjustment conventions, and
+state whether you already viewed or used it in research (unknown is allowed).
+These are user statements; dates and file hashes cannot prove unseen data or
+instrument identity. Changing criteria or retesting known data can overfit.
+
+The later run starts flat with the original cash and cold indicators. It does
+not carry an earlier position or signal. Eligible execution bars exclude the
+indicator window; completed round trips count simulated sells that close longs.
+Conditions require enough eligible bars and completed trips, positive net profit
+in both base and higher-cost runs, and closing drawdown within your limit in
+both runs. Limits use unrounded drawdown calculations; displays are rounded.
+An unavailable higher-cost scenario cannot meet all conditions.
+
+Save or reopen the report under **Results → Validation**. Reopening reproduces
+its original run, later CSV, frozen rules, criteria and measurements. Keep both
+CSVs, the original paper and original result available. The report says only
+whether these user-defined conditions were met; it does **not** approve paper
+or live trading, establish robustness, or certify an independent holdout.
 
 Ollama is called directly at `http://127.0.0.1:11434` using `qwen3.5:9b` as
 configured in `ollama.py`; it does not configure or redirect ChatGPT or Codex.
@@ -183,13 +216,13 @@ rules do not remove files that are already tracked.
 
 1. Expand paper extraction and supported strategy/data types without hiding
    missing assumptions.
-2. Add stronger backtest validation, including costs, data quality and genuinely
-   independent evaluation periods.
+2. Strengthen validation beyond the implemented frozen-rule later-data checks:
+   data quality, unseen-data provenance and broader independent evaluations.
 3. Build controlled paper execution with fresh data, persistent order
    reconciliation, deterministic risk limits, stop/restart controls and an
    explicit start decision.
 4. Only later, design and separately review any live broker execution.
 
 The committed tests cover the local development helper, structured research
-descriptions, interpretation handoff, comparison reports and report reopening. Other components do not yet have a comprehensive test suite. Do not commit private papers,
+descriptions, interpretation handoff, comparison reports, report reopening and frozen-rule later-data validation. Other components do not yet have a comprehensive test suite. Do not commit private papers,
 data or credentials.

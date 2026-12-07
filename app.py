@@ -60,6 +60,7 @@ class ResearchApp:
         self.proposal_handoffs={}
         self.backtest_results={}
         self.loaded_run=None
+        self.validation_report=None
         self.busy=False
         self.messages=queue.Queue()
         window.title('SignalForge — AI-Assisted Quant Research Platform')
@@ -92,12 +93,20 @@ class ResearchApp:
         self.propose_button.pack(side='left')
         self.backtest_button=ttk.Button(actions,text='Review and backtest',command=self.review_backtest)
         self.backtest_button.pack(side='left',padx=(8,0))
-        self.view_result_button=ttk.Button(actions,text='View result',command=self.view_backtest_result)
+        self.view_result_button=ttk.Menubutton(actions,text='Results')
         self.view_result_button.pack(side='left',padx=(8,0))
-        self.save_result_button=ttk.Button(actions,text='Save result',command=self.save_backtest_result)
-        self.save_result_button.pack(side='left',padx=(8,0))
-        self.open_result_button=ttk.Button(actions,text='Open saved result',command=self.open_saved_result)
-        self.open_result_button.pack(side='left',padx=(8,0))
+        result_menu=tk.Menu(self.view_result_button,tearoff=False)
+        result_menu.add_command(label='View backtest',command=self.view_backtest_result)
+        result_menu.add_command(label='Save backtest…',command=self.save_backtest_result)
+        result_menu.add_command(label='Open saved backtest…',command=self.open_saved_result)
+        validation_menu=tk.Menu(result_menu,tearoff=False)
+        validation_menu.add_command(label='Run on later data…',command=self.start_validation)
+        validation_menu.add_command(label='View latest report',command=self.view_validation_report)
+        validation_menu.add_command(label='Save latest report…',command=self.save_validation_report)
+        validation_menu.add_command(label='Open saved report…',command=self.open_validation_report)
+        result_menu.add_separator()
+        result_menu.add_cascade(label='Validation',menu=validation_menu)
+        self.view_result_button.configure(menu=result_menu)
         ttk.Label(future,text='AI proposals are unverified; review the exact rules.',wraplength=740).pack(anchor='w',pady=(4,0))
 
         paper_account=ttk.LabelFrame(panel,text='4. Alpaca paper account and read-only preview',padding=10)
@@ -132,7 +141,7 @@ class ResearchApp:
     def _start(self, label, operation, done, on_error=None):
         if self.busy: return
         self.busy=True
-        for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.structured_button,self.propose_button,self.backtest_button,self.view_result_button,self.save_result_button,self.open_result_button,self.check_button,self.preview_button): button.configure(state='disabled')
+        for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.structured_button,self.propose_button,self.backtest_button,self.view_result_button,self.check_button,self.preview_button): button.configure(state='disabled')
         self.status.set(label)
         def worker():
             try: self.messages.put((done,operation(),None,on_error))
@@ -144,7 +153,7 @@ class ResearchApp:
         except queue.Empty: pass
         else:
             self.busy=False
-            for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.structured_button,self.propose_button,self.backtest_button,self.view_result_button,self.save_result_button,self.open_result_button,self.check_button,self.preview_button): button.configure(state='normal')
+            for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.structured_button,self.propose_button,self.backtest_button,self.view_result_button,self.check_button,self.preview_button): button.configure(state='normal')
             if error is not None:
                 self.status.set('Operation stopped. Please try again.')
                 message=str(error) if isinstance(error,ValueError) else 'The operation could not be completed. Please check the selected paper or connection and try again.'
@@ -606,6 +615,161 @@ class ResearchApp:
         except (OSError,ValueError,TypeError):
             self.status.set('The result could not be fully saved. Check the location and try a new filename.'); return
         self.status.set('Historical research result saved: '+str(path))
+
+    def start_validation(self):
+        if self.busy: return
+        run=self.loaded_run
+        name=run['run_path'] if run is not None else filedialog.askopenfilename(title='Choose the saved original backtest',filetypes=[('JSON files','*.json')])
+        if not name: return
+        def operation():
+            from saved_run import load_run
+            checked=load_run(name)
+            if run is not None and checked['run_sha256']!=run['run_sha256']:
+                raise ValueError('The opened backtest changed. Open and review it again.')
+            return checked
+        def done(checked):
+            self.loaded_run=checked
+            self.validation_dialog(checked)
+        self._start('Checking the original backtest before validation…',operation,done)
+
+    def validation_dialog(self,source):
+        shell=tk.Toplevel(self.window); shell.title('Validate on later data'); shell.geometry('780x720')
+        canvas=tk.Canvas(shell,highlightthickness=0)
+        scrollbar=ttk.Scrollbar(shell,orient='vertical',command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set); scrollbar.pack(side='right',fill='y'); canvas.pack(side='left',fill='both',expand=True)
+        dialog=ttk.Frame(canvas)
+        item=canvas.create_window((0,0),window=dialog,anchor='nw')
+        dialog.bind('<Configure>',lambda _event: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda event: canvas.itemconfigure(item,width=event.width))
+        ttk.Label(dialog,text='Freeze criteria, select a separate later CSV, then run the fixed rules. This does not approve or start paper trading.',wraplength=710).pack(anchor='w',padx=14,pady=10)
+        ttk.Label(dialog,text='Original: '+source['run_path']+'\nLast original date: '+source['record']['simulation']['end_date'],wraplength=710).pack(anchor='w',padx=14)
+        form=ttk.Frame(dialog); form.pack(anchor='w',padx=14,pady=8)
+        symbol=tk.StringVar(); bars=tk.StringVar(value='60'); trips=tk.StringVar(value='5'); drawdown=tk.StringVar(value='20')
+        entries=[]
+        for row,(label,variable) in enumerate((('Instrument (user supplied)',symbol),('Minimum eligible bars after warm-up',bars),('Minimum completed round trips',trips),('Maximum closing drawdown (%)',drawdown))):
+            ttk.Label(form,text=label).grid(row=row,column=0,sticky='w',pady=3)
+            entry=ttk.Entry(form,textvariable=variable,width=24); entry.grid(row=row,column=1,padx=8); entries.append(entry)
+        ttk.Label(dialog,text='Defaults are editable examples, not recommended trading limits. Positive net profit is also required in the base and higher-cost runs. The later run starts flat with cold indicators.',wraplength=710).pack(anchor='w',padx=14,pady=5)
+        state={'plan':None,'path':None,'sha256':None}
+        message=tk.StringVar(value='Set your criteria and freeze them before selecting later data.')
+        data_label=tk.StringVar(value='No later CSV selected')
+        def freeze():
+            if self.busy: return
+            try:
+                inputs=(symbol.get().strip().upper(),int(bars.get()),int(trips.get()),drawdown.get().strip())
+            except ValueError:
+                message.set('Enter whole numbers for minimum bars and round trips.'); return
+            freeze_button.configure(state='disabled')
+            for entry in entries: entry.configure(state='disabled')
+            def operation():
+                from validation import create_plan
+                plan=create_plan(source['run_path'],symbol=inputs[0],min_bars=inputs[1],min_roundtrips=inputs[2],max_drawdown=inputs[3])
+                if plan['source_run_sha256']!=source['run_sha256']:
+                    raise ValueError('The original backtest changed. Reopen it and review again.')
+                return plan
+            def done(plan):
+                state['plan']=plan
+                for entry in entries: entry.configure(state='disabled')
+                choose_button.configure(state='normal')
+                message.set('Criteria frozen. Choose a CSV whose dates are all after '+plan['original_end_date']+'.')
+            def failed(text):
+                freeze_button.configure(state='normal')
+                for entry in entries: entry.configure(state='normal')
+                message.set(text)
+            self._start('Freezing reproduced rules and validation criteria…',operation,done,on_error=failed)
+        freeze_button=ttk.Button(dialog,text='1. Freeze criteria',command=freeze); freeze_button.pack(anchor='w',padx=14,pady=6)
+        def choose():
+            if self.busy or state['plan'] is None: return
+            name=filedialog.askopenfilename(parent=shell,title='Choose strictly later daily CSV',filetypes=[('CSV files','*.csv')])
+            if not name: return
+            path=Path(name); state['path']=None; state['sha256']=None; same.set(False); exposure.set('Unknown')
+            choose_button.configure(state='disabled'); run_button.configure(state='disabled')
+            def operation():
+                if path.stat().st_size>50_000_000: raise ValueError('CSV exceeds the 50 MB limit.')
+                return file_sha256(path)
+            def done(digest):
+                state['path']=path; state['sha256']=digest; data_label.set(str(path))
+                choose_button.configure(state='normal'); run_button.configure(state='normal')
+                message.set('Confirm data conventions and disclose prior exposure before running.')
+            def failed(text):
+                choose_button.configure(state='normal'); message.set(text)
+            self._start('Checking the later CSV…',operation,done,on_error=failed)
+        choose_button=ttk.Button(dialog,text='2. Choose later CSV',command=choose,state='disabled'); choose_button.pack(anchor='w',padx=14,pady=4)
+        ttk.Label(dialog,textvariable=data_label,wraplength=710).pack(anchor='w',padx=14)
+        same=tk.BooleanVar(value=False)
+        same_box=ttk.Checkbutton(dialog,text='I checked that this CSV matches the original instrument, source and adjustment conventions.',variable=same)
+        same_box.pack(anchor='w',padx=14,pady=8)
+        ttk.Label(dialog,text='Have you already viewed or used this later data in research?',wraplength=710).pack(anchor='w',padx=14)
+        exposure=tk.StringVar(value='Unknown')
+        exposure_box=ttk.Combobox(dialog,textvariable=exposure,values=('Not previously seen','Already seen or used','Unknown'),state='readonly',width=30)
+        exposure_box.pack(anchor='w',padx=14,pady=4)
+        ttk.Label(dialog,text='This is your statement; SignalForge cannot verify it. Retesting or changing criteria after results are known can overfit.',wraplength=710).pack(anchor='w',padx=14,pady=4)
+        def run():
+            if self.busy: return
+            if state['plan'] is None or state['path'] is None:
+                message.set('Freeze criteria and choose a later CSV first.'); return
+            if not same.get():
+                message.set('Confirm the instrument and data conventions first.'); return
+            mapping={'Not previously seen':'not_seen','Already seen or used':'already_seen','Unknown':'unknown'}
+            prior=mapping.get(exposure.get(),'unknown')
+            plan=json.loads(json.dumps(state['plan'])); path=state['path']; digest=state['sha256']
+            for widget in (choose_button,run_button,same_box,exposure_box): widget.configure(state='disabled')
+            def operation():
+                from validation import evaluate_plan
+                if file_sha256(path)!=digest: raise ValueError('The later CSV changed since selection. Choose it again.')
+                report=evaluate_plan(plan,path,same_instrument_source=True,prior_exposure=prior)
+                if report['later_data']['sha256']!=digest: raise ValueError('The later CSV changed. Select and review it again.')
+                return report
+            def done(report):
+                self.validation_report=report
+                shell.destroy()
+                self.view_validation_report()
+            def failed(text):
+                choose_button.configure(state='normal'); run_button.configure(state='normal'); same_box.configure(state='normal'); exposure_box.configure(state='readonly')
+                message.set(text)
+            self._start('Evaluating frozen rules on strictly later data…',operation,done,on_error=failed)
+        run_button=ttk.Button(dialog,text='3. Run validation',command=run,state='disabled'); run_button.pack(anchor='w',padx=14,pady=8)
+        ttk.Label(dialog,textvariable=message,wraplength=710).pack(anchor='w',padx=14,pady=4)
+        def close():
+            if self.busy: message.set('Wait for the current operation to finish before closing.')
+            else: shell.destroy()
+        shell.protocol('WM_DELETE_WINDOW',close)
+
+    def view_validation_report(self):
+        if self.busy: return
+        if self.validation_report is None:
+            self.status.set('Run validation or open a saved validation report first.'); return
+        from validation import format_validation
+        self.show_text(format_validation(self.validation_report))
+        self.status.set('Validation report ready. Save it through Results → Validation → Save latest report. No trading approval was issued.')
+
+    def save_validation_report(self):
+        if self.busy: return
+        if self.validation_report is None:
+            self.status.set('Run or open a validation report first.'); return
+        name=filedialog.asksaveasfilename(title='Save validation report',defaultextension='.json',filetypes=[('JSON files','*.json')])
+        if not name: return
+        try:
+            with Path(name).open('x',encoding='utf-8') as stream:
+                json.dump(self.validation_report,stream,indent=2,ensure_ascii=False,allow_nan=False)
+        except FileExistsError:
+            self.status.set('That file exists. Choose a new filename.'); return
+        except (OSError,ValueError,TypeError):
+            self.status.set('The report could not be fully saved. Choose a new filename and try again.'); return
+        self.status.set('Validation report saved: '+str(name))
+
+    def open_validation_report(self):
+        if self.busy: return
+        name=filedialog.askopenfilename(title='Open saved validation report',filetypes=[('JSON files','*.json')])
+        if not name: return
+        self.validation_report=None
+        def operation():
+            from validation import load_validation
+            return load_validation(name)
+        def done(report):
+            self.validation_report=report
+            self.view_validation_report()
+        self._start('Reproducing the saved validation report and its inputs…',operation,done)
 
     def preview_saved_strategy(self):
         if self.busy: return
