@@ -86,7 +86,8 @@ class StrategySpecTests(unittest.TestCase):
         self.assertEqual(result,self.spec)
         self.assertEqual(opener.request.full_url,'http://127.0.0.1:11434/api/chat')
         request=json.loads(opener.request.data)
-        self.assertEqual(request['format'],'json')
+        from strategy_spec import strategy_json_schema
+        self.assertEqual(request['format'],strategy_json_schema(3))
         self.assertNotIn('tools',request)
 
     def test_local_model_rejects_invalid_or_incomplete_response(self):

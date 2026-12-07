@@ -16,6 +16,31 @@ NOTICE=('Unverified AI interpretation; paper claims, inferences and page referen
         'Source checksums detect accidental changes but do not authenticate documents.')
 
 
+def strategy_json_schema(page_count):
+    """Constrain local model output; runtime validation remains authoritative."""
+    if type(page_count) is not int or page_count < 1:
+        raise ValueError('Physical PDF page count must be positive.')
+    return {
+        'type':'object', 'additionalProperties':False,
+        'required':['schema_version','title','claims'],
+        'properties':{
+            'schema_version':{'type':'integer','enum':[1]},
+            'title':{'type':['string','null'],'maxLength':200},
+            'claims':{'type':'array','minItems':1,'maxItems':MAX_CLAIMS,'items':{
+                'type':'object','additionalProperties':False,
+                'required':['topic','status','statement','pages'],
+                'properties':{
+                    'topic':{'type':'string','minLength':1,'maxLength':120},
+                    'status':{'type':'string','enum':['paper_claim','inference','unknown']},
+                    'statement':{'type':'string','minLength':1,'maxLength':4000},
+                    'pages':{'type':'array','maxItems':MAX_PAGES_PER_CLAIM,'uniqueItems':True,
+                             'items':{'type':'integer','minimum':1,'maximum':page_count}},
+                },
+            }},
+        },
+    }
+
+
 def _text(value,label,maximum,*,nullable=False):
     if value is None and nullable:
         return

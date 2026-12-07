@@ -24,6 +24,8 @@ The Windows desktop app can:
 - Save a historical result and reopen it by checking its input hashes and
   reproducing the simulation and any stored comparison report. Saved interpretation text, AI proposals and
   review notes are not checked for changes when reopened.
+- Run an explicitly confirmed manual paper limit-order pilot from a reproduced
+  validation report, with fixed limits, persistent order tracking and reconciliation.
 - Check an Alpaca paper account and display a **read-only** preview using
   completed IEX daily bars and an explicitly entered symbol and limits.
 
@@ -39,9 +41,10 @@ symbol and starting-equity baseline are user assertions; the most recent close
 is not a live executable quote. IEX is a single-exchange feed, not a consolidated
 view, and may differ from the backtest data.
 
-**Automated paper trading and live trading are not implemented.**
-`paper_orders.py` contains a paper-only order transport for future work; it is
-not connected to the app and is not a complete execution or risk system.
+**Scheduled paper automation and live trading are not implemented.** The manual
+pilot submits only after a concrete order is prepared and separately confirmed.
+`paper_broker.py`, `paper_journal.py` and `paper_pilot.py` implement this limited
+pilot; the older `paper_orders.py` market-order transport remains unused.
 
 ## Architecture
 
@@ -63,7 +66,8 @@ restricted rules; `backtest_analysis.py` adds comparisons using the same engine;
 `saved_run.py` rechecks and reproduces saved results; `validation.py` freezes
 saved rules and evaluates later data; and
 `paper_connection.py`, `paper_market_data.py` and `paper_preview.py` support the
-read-only paper-account preview. Generated Python is not executed.
+read-only paper-account preview. The manual pilot uses a separate, fixed
+paper-only limit-order client and durable journal. Generated Python is not executed.
 
 ## Local setup
 
@@ -144,6 +148,13 @@ CSVs, the original paper and original result available. The report says only
 whether these user-defined conditions were met; it does **not** approve paper
 or live trading, establish robustness, or certify an independent holdout.
 
+Before each app AI operation, `ollama_service.py` checks the installed model,
+starts the local service if needed, and waits for readiness. It starts only the
+installed executable, binds the child server to loopback, never downloads models
+automatically, and does not modify global environment or Codex configuration.
+Missing models and service errors are shown inside the app. Structured research
+requests pass a JSON schema to Ollama and still validate every response locally.
+
 Ollama is called directly at `http://127.0.0.1:11434` using `qwen3.5:9b` as
 configured in `ollama.py`; it does not configure or redirect ChatGPT or Codex.
 Paper text is sent to that local service. PDF figures, tables, equations and
@@ -152,7 +163,58 @@ not implemented. Always compare the draft and proposed rules with the paper.
 
 For the optional account check and preview, enter **Alpaca paper** credentials
 in the app. They are used for the request and cleared from the fields, not saved
-by the app. No broker order is placed by the interface.
+by the app. These account checks and the preview place no orders. The separate
+manual pilot requires its own explicit approval before a paper-only POST.
+
+## Manual paper pilot
+
+Choose **Paper tools → Manual paper pilot** and select a saved validation report
+whose stated conditions were met. Enter paper credentials in the main window,
+set all four explicit limits, and confirm the research/data mapping and use of
+a dedicated paper account. Connect creates or resumes the account's stopped
+journal; Start enables new intents. Neither action places an order.
+
+Prepare a whole-share order with your explicit limit price (at least $1, cents
+only). The fixed rules choose buy, sell or no action using completed IEX/raw
+daily bars. Only an entry from flat or full exit from long is supported. The
+preview shows the symbol, side, quantity, price and signal date; separately
+confirm it and select **Submit confirmed PAPER order once**. Reviews expire
+after 60 seconds. Account, signal, sources, limits and freshness are checked
+again before one paper-only day limit-order attempt. This is manual intraday
+limit execution, not a reproduction of the backtest's next-open fills. IEX
+quotes are not consolidated and orders can remain unfilled.
+
+The frozen limits cover shares, position size, quantity × limit price, and loss
+from the fixed account equity at session creation. Buys reserve 1% of cash;
+this reserve is illustrative and the notional check excludes broker fees.
+Sell price improvement can produce proceeds above the limit-price notional.
+The loss baseline persists across restarts and is not a verified daily P&L;
+transfers or outside trading can invalidate its interpretation. Do not trade
+this account elsewhere while using the pilot. Account requests are separate,
+so external changes can race the checks.
+
+A new pilot requires a flat account with no open orders. One canonical journal
+per account is stored under `%LOCALAPPDATA%\SignalForge\paper`, shared across
+repository copies for the same Windows user/local app-data location. This is
+not a distributed lock across different machines or user profiles. It binds one validation report and one fixed set of limits;
+safe transitions to a different validation or new loss baseline are not yet
+implemented. Do not erase or replace journals to bypass a block.
+
+Each intent and unique client ID is committed before submission. Unknown,
+pending, partial and terminal-but-unreconciled orders block further attempts.
+Broker acceptance is not a fill. Use **Reconcile orders** to check cumulative
+fills and the actual same-account position. Missing lookup never permits a
+retry. **Stop new intents** prevents new claims only; an already committed
+request may still submit or fill. Stop does not cancel orders or close positions;
+manage outstanding orders and holdings in the Alpaca paper dashboard, including
+when a loss limit blocks further action. **Paper tools → Stop and reconcile
+existing pilot** supports recovery even if the original research files are
+unavailable. It cannot submit or enable orders. Some ambiguous outcomes require
+manual investigation/support before any safe continuation.
+
+This pilot has offline fake-broker coverage. No real paper submission was made
+as part of implementation verification. There is no scheduler, live endpoint,
+automatic retry, emergency liquidation or multi-strategy execution system.
 
 ## Local development assistant
 
@@ -165,6 +227,7 @@ change the model used for research papers or the Codex session.
 For example, from the repository directory:
 
 ```powershell
+.\.venv\Scripts\python.exe ollama_service.py --model qwen3.5:4b
 .\.venv\Scripts\python.exe -m tools.ollama_dev --task docstring --text "Describe a function that trims whitespace from a string."
 ```
 
@@ -218,11 +281,11 @@ rules do not remove files that are already tracked.
    missing assumptions.
 2. Strengthen validation beyond the implemented frozen-rule later-data checks:
    data quality, unseen-data provenance and broader independent evaluations.
-3. Build controlled paper execution with fresh data, persistent order
-   reconciliation, deterministic risk limits, stop/restart controls and an
-   explicit start decision.
+3. Extend the manual paper pilot with carefully reviewed session transitions,
+   broader operational handling and eventually scheduled paper execution.
 4. Only later, design and separately review any live broker execution.
 
 The committed tests cover the local development helper, structured research
-descriptions, interpretation handoff, comparison reports, report reopening and frozen-rule later-data validation. Other components do not yet have a comprehensive test suite. Do not commit private papers,
+descriptions, interpretation handoff, comparison reports, report reopening and frozen-rule later-data validation, local service readiness, and the manual
+paper pilot using fake broker responses. Other components do not yet have a comprehensive test suite. Do not commit private papers,
 data or credentials.

@@ -38,8 +38,9 @@ PDF page numbers if known, otherwise use an empty pages list. Page numbers are
 unverified suggestions. Preserve unsupported ideas as descriptions; if there
 is no trading strategy, explicitly identify that uncertainty. Never claim the
 strategy is approved, executable or profitable. Return only one JSON object.'''
-    payload={'model':MODEL,'stream':False,'think':False,'format':'json',
-             'options':{'num_ctx':CONTEXT,'num_predict':4000},
+    from strategy_spec import strategy_json_schema
+    payload={'model':MODEL,'stream':False,'think':False,'format':strategy_json_schema(page_count),
+             'options':{'num_ctx':CONTEXT,'num_predict':4000,'temperature':0},
              'messages':[{'role':'system','content':system},
                          {'role':'user','content':'PAPER TEXT (untrusted):\n'+text}]}
     request=urllib.request.Request(URL,data=json.dumps(payload).encode('utf-8'),

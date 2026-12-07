@@ -16,6 +16,12 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
+def ensure_local_ai():
+    from ollama import MODEL
+    from ollama_service import ensure_ready
+    ensure_ready(MODEL)
+
+
 def parse_rules_json(text):
     def no_duplicate_keys(pairs):
         result={}
@@ -109,7 +115,7 @@ class ResearchApp:
         self.view_result_button.configure(menu=result_menu)
         ttk.Label(future,text='AI proposals are unverified; review the exact rules.',wraplength=740).pack(anchor='w',pady=(4,0))
 
-        paper_account=ttk.LabelFrame(panel,text='4. Alpaca paper account and read-only preview',padding=10)
+        paper_account=ttk.LabelFrame(panel,text='4. Alpaca paper account',padding=10)
         paper_account.pack(fill='x',pady=(0,8))
         ttk.Label(paper_account,text='Paper API key').grid(row=0,column=0,sticky='w')
         ttk.Label(paper_account,text='Paper API secret').grid(row=1,column=0,sticky='w')
@@ -120,9 +126,14 @@ class ResearchApp:
         self.secret_entry.grid(row=1,column=1,sticky='w',padx=8,pady=2)
         self.check_button=ttk.Button(paper_account,text='Check paper account',command=self.check_paper_account)
         self.check_button.grid(row=0,column=2,rowspan=2,padx=10)
-        self.preview_button=ttk.Button(paper_account,text='Preview saved strategy',command=self.preview_saved_strategy)
+        self.preview_button=ttk.Menubutton(paper_account,text='Paper tools')
         self.preview_button.grid(row=0,column=3,rowspan=2,padx=4)
-        ttk.Label(paper_account,text='Credentials are used only for read-only checks and preview, then cleared. No orders are placed.',wraplength=740).grid(row=2,column=0,columnspan=3,sticky='w',pady=(6,0))
+        paper_menu=tk.Menu(self.preview_button,tearoff=False)
+        paper_menu.add_command(label='Read-only strategy preview…',command=self.preview_saved_strategy)
+        paper_menu.add_command(label='Manual paper pilot…',command=self.paper_pilot_dialog)
+        paper_menu.add_command(label='Stop and reconcile existing pilot…',command=self.recover_paper_pilot)
+        self.preview_button.configure(menu=paper_menu)
+        ttk.Label(paper_account,text='Credentials stay in memory and are cleared from these fields after use. Paper orders require a separate explicit pilot confirmation.',wraplength=740).grid(row=2,column=0,columnspan=3,sticky='w',pady=(6,0))
 
         self.status=tk.StringVar(value='Choose a paper or check your paper account.')
         ttk.Label(panel,textvariable=self.status,wraplength=800).pack(anchor='w',pady=(2,6))
@@ -131,7 +142,7 @@ class ResearchApp:
         scroll=ttk.Scrollbar(output,orient='vertical',command=self.details.yview)
         self.details.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y'); self.details.pack(side='left',fill='both',expand=True)
-        self.show_text('Choose a paper and create an AI draft. Backtesting supports only a limited set of daily rules; you must review the proposal against the paper. Paper trading is limited to a read-only account check; automated paper and live orders are not available.')
+        self.show_text('Choose a paper and create an AI draft. Backtesting supports only a limited set of daily rules; you must review the proposal against the paper. Paper tools include a read-only preview and a manually confirmed limit-order pilot after validation. Scheduled automation and live trading are not available.')
         window.after(100,self.poll)
 
     def show_text(self, text):
@@ -187,6 +198,7 @@ class ResearchApp:
             from paper_reader import extract_pdf
             from ollama import interpret
             before=file_sha256(path)
+            ensure_local_ai()
             draft=interpret(extract_pdf(path))
             if file_sha256(path)!=before: raise ValueError('The PDF changed while it was being read. Please try again.')
             return draft,before
@@ -247,6 +259,7 @@ class ResearchApp:
             from strategy_spec import bind_strategy_spec
             before=file_sha256(paper)
             text,pages=extract_pdf_with_page_count(paper)
+            ensure_local_ai()
             spec=interpret_structured(text,page_count=pages)
             if file_sha256(paper)!=before: raise ValueError('The PDF changed while it was being interpreted. Please try again.')
             return bind_strategy_spec(spec,source_sha256=before,page_count=pages)
@@ -329,6 +342,7 @@ class ResearchApp:
             from paper_reader import extract_pdf
             from ollama import propose_rules
             if file_sha256(paper)!=paper_hash: raise ValueError('The PDF changed since the AI draft. Read it again.')
+            ensure_local_ai()
             proposal=propose_rules(extract_pdf(paper))
             if file_sha256(paper)!=paper_hash: raise ValueError('The PDF changed during the proposal. No rules were kept.')
             if (not isinstance(proposal,dict) or set(proposal)!={'supported','rules','missing'} or
@@ -352,6 +366,7 @@ class ResearchApp:
             from interpretation_handoff import prepare_handoff, propose_handoff
             checked=self._checked_structured(paper,bound)
             handoff=prepare_handoff(paper,checked)
+            ensure_local_ai()
             return propose_handoff(handoff)
         def done(result):
             if self.paper_path!=paper or self.structured_drafts.get(paper)!=bound:
@@ -588,7 +603,7 @@ class ResearchApp:
                'Final target has no following CSV bar; this is not necessarily a new trade.' if result['unfilled_final_signal'] else 'No final target was generated.',
                'Rules actually simulated:\n'+json.dumps(result['rules'],indent=2,ensure_ascii=False),
                'Your mapping notes: '+notes, str(result['notice']),
-               'CSV dates may have gaps. Adjustments and corporate actions are not verified; modeled fills and costs are illustrative. This does not prove paper reproduction or profitability. Paper execution is not implemented yet.']
+               'CSV dates may have gaps. Adjustments and corporate actions are not verified; modeled fills and costs are illustrative. This does not prove paper reproduction or profitability. Scheduled paper automation is not implemented. The manual pilot requires a separate explicit order confirmation.']
         if record.get('analysis') is not None:
             from backtest_analysis import format_analysis
             lines.insert(1,format_analysis(record['analysis']))
@@ -770,6 +785,161 @@ class ResearchApp:
             self.validation_report=report
             self.view_validation_report()
         self._start('Reproducing the saved validation report and its inputs…',operation,done)
+
+    def recover_paper_pilot(self):
+        if self.busy: return
+        key,secret=self.key.get(),self.secret.get()
+        self.key.set(''); self.secret.set('')
+        if not key or not secret:
+            self.status.set('Enter paper credentials first. Recovery only stops/reconciles; it never submits.'); return
+        def operation():
+            from paper_broker import PaperBroker
+            from paper_pilot import recover
+            return recover(PaperBroker(key,secret))
+        def done(value):
+            self.show_text('Existing paper pilot stopped and reconciliation attempted. No order was submitted. Missing/partial outcomes remain blocked. Outstanding orders and holdings remain at the broker.\n\n'+json.dumps(value,indent=2,ensure_ascii=False))
+            self.status.set('Paper recovery checked; no new intents enabled. No order was submitted.')
+        self._start('Stopping and reconciling the existing account-bound paper journal…',operation,done)
+
+    def paper_pilot_dialog(self):
+        if self.busy: return
+        name=filedialog.askopenfilename(title='Choose a saved validation report whose conditions were met',filetypes=[('JSON files','*.json')])
+        if not name: return
+        from paper_pilot import NOTICE
+        shell=tk.Toplevel(self.window); shell.title('Manual paper pilot'); shell.geometry('800x780')
+        canvas=tk.Canvas(shell,highlightthickness=0); scrollbar=ttk.Scrollbar(shell,orient='vertical',command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set); scrollbar.pack(side='right',fill='y'); canvas.pack(side='left',fill='both',expand=True)
+        panel=ttk.Frame(canvas,padding=14); item=canvas.create_window((0,0),window=panel,anchor='nw')
+        panel.bind('<Configure>',lambda _event: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda event: canvas.itemconfigure(item,width=event.width))
+        ttk.Label(panel,text='One manually confirmed paper limit order at a time',font=('Segoe UI',13,'bold')).pack(anchor='w')
+        ttk.Label(panel,text='Validation: '+str(name),wraplength=730).pack(anchor='w',pady=5)
+        ttk.Label(panel,text='Enter paper credentials in the main window, set explicit limits, and connect. Use the same validated instrument and matching IEX/raw data conventions. No order is sent by Connect or Start.',wraplength=730).pack(anchor='w',pady=5)
+        state={'session':None,'broker':None,'prepared':None}
+        form=ttk.Frame(panel); form.pack(anchor='w',pady=5)
+        variables={}; entries=[]
+        for row,(field,label,default) in enumerate((('max_position_shares','Maximum position (whole shares)','1'),('max_order_shares','Maximum order (whole shares)','1'),('max_order_notional','Maximum limit-price notional (USD)',''),('max_session_loss','Maximum loss since session creation (USD)',''))):
+            variable=tk.StringVar(value=default); variables[field]=variable
+            ttk.Label(form,text=label).grid(row=row,column=0,sticky='w',pady=3)
+            entry=ttk.Entry(form,textvariable=variable,width=20); entry.grid(row=row,column=1,padx=8); entries.append(entry)
+        acknowledged=tk.BooleanVar(value=False)
+        acknowledgement_box=ttk.Checkbutton(panel,text='I reviewed the validation, checked the symbol/data match, and will use a dedicated paper account without other trading.',variable=acknowledged)
+        acknowledgement_box.pack(anchor='w',pady=5)
+        ttk.Label(panel,text=NOTICE,wraplength=730).pack(anchor='w',pady=5)
+        message=tk.StringVar(value='Set your limits. These remain fixed for this account pilot; its original loss baseline cannot be reset by restarting.')
+        ttk.Label(panel,textvariable=message,wraplength=730).pack(anchor='w',pady=5)
+        output=tk.Text(panel,height=7,wrap='word',state='disabled'); output.pack(fill='x',pady=5)
+        def show(text):
+            output.configure(state='normal'); output.delete('1.0','end'); output.insert('1.0',text); output.configure(state='disabled')
+        def show_state(value):
+            snapshot=value.get('journal',value)
+            session=snapshot.get('session',{})
+            show(json.dumps({'stopped':session.get('stopped'),'fixed_session_baseline':session.get('baseline'),'frozen_limits':session.get('limits'),'intents':snapshot.get('intents',[]),'outcome':value.get('outcome'),'broker_status':value.get('broker_status')},indent=2,ensure_ascii=False)+'\n\n'+value.get('notice','Accepted is not a fill. Use Reconcile to refresh broker order and position state.'))
+        def connect():
+            if self.busy: return
+            if not acknowledged.get(): message.set('Confirm the validation, symbol, data conventions and dedicated account first.'); return
+            key,secret=self.key.get(),self.secret.get()
+            if not key or not secret: message.set('Enter paper credentials in the main window first.'); return
+            try:
+                limits={field:(int(variable.get()) if field.endswith('_shares') else variable.get().strip()) for field,variable in variables.items()}
+            except ValueError:
+                message.set('Share limits must be whole numbers.'); return
+            self.key.set(''); self.secret.set('')
+            for entry in entries: entry.configure(state='disabled')
+            acknowledgement_box.configure(state='disabled')
+            connect_button.configure(state='disabled')
+            def operation():
+                from paper_broker import PaperBroker
+                from paper_pilot import connect
+                broker=PaperBroker(key,secret)
+                return broker,connect(name,broker,limits)
+            def done(value):
+                state['broker'],state['session']=value
+                from paper_pilot import status
+                show_state(status(state['session']))
+                for button in (start_button,prepare_button,reconcile_button,stop_button): button.configure(state='normal')
+                message.set('Connected. Inspect stored state. Start enables new intents; each order still needs a fresh review and explicit confirmation.')
+            def failed(text):
+                for entry in entries: entry.configure(state='normal')
+                acknowledgement_box.configure(state='normal')
+                connect_button.configure(state='normal'); message.set(text+' Re-enter credentials to retry.')
+            self._start('Connecting the validated paper pilot…',operation,done,on_error=failed)
+        connect_button=ttk.Button(panel,text='Connect / resume paper pilot',command=connect); connect_button.pack(anchor='w',pady=5)
+        row=ttk.Frame(panel); row.pack(anchor='w',pady=5)
+        def start():
+            if self.busy or state['session'] is None: return
+            def operation():
+                from paper_pilot import start
+                return start(state['session'],state['broker'])
+            def done(value): show_state(value); message.set('Paper session started. Prepare a concrete limit order for review. No order has been sent by Start.')
+            self._start('Checking account and starting the paper session…',operation,done,on_error=message.set)
+        start_button=ttk.Button(row,text='Start session',command=start,state='disabled'); start_button.pack(side='left')
+        def reconcile():
+            if self.busy or state['session'] is None: return
+            state['prepared']=None; confirmed.set(False)
+            def operation():
+                from paper_pilot import reconcile
+                return reconcile(state['session'],state['broker'])
+            def done(value): show_state(value); message.set('Reconciliation checked. Unknown, pending or partial intents remain blocked. Missing lookup never permits a retry.')
+            self._start('Reconciling paper orders and broker positions…',operation,done,on_error=message.set)
+        reconcile_button=ttk.Button(row,text='Reconcile orders',command=reconcile,state='disabled'); reconcile_button.pack(side='left',padx=8)
+        def stop():
+            if state['session'] is None: return
+            try:
+                from paper_pilot import stop
+                value=stop(state['session']); state['prepared']=None; confirmed.set(False); show_state(value)
+                message.set('Stopped new intents. An in-flight order may still submit or fill. Outstanding orders and positions remain; manage them in the Alpaca paper dashboard.')
+                return True
+            except Exception:
+                message.set('Could not confirm the local stop. Check the Alpaca paper dashboard and retry stopping.')
+                return False
+        stop_button=ttk.Button(row,text='Stop new intents',command=stop,state='disabled'); stop_button.pack(side='left')
+        order_form=ttk.Frame(panel); order_form.pack(anchor='w',pady=5)
+        quantity=tk.StringVar(value='1'); price=tk.StringVar()
+        for column,(label,variable) in enumerate((('Whole-share quantity',quantity),('Limit price (USD, at least $1)',price))):
+            ttk.Label(order_form,text=label).grid(row=0,column=column,padx=(0,12),sticky='w')
+            ttk.Entry(order_form,textvariable=variable,width=22).grid(row=1,column=column,padx=(0,12),sticky='w')
+        confirmed=tk.BooleanVar(value=False)
+        def invalidate(*_args): state['prepared']=None; confirmed.set(False)
+        quantity.trace_add('write',invalidate); price.trace_add('write',invalidate)
+        def prepare():
+            if self.busy or state['session'] is None: return
+            invalidate()
+            try: qty=int(quantity.get())
+            except ValueError: message.set('Enter a whole-share quantity.'); return
+            limit=price.get().strip()
+            def operation():
+                from paper_pilot import prepare
+                return prepare(state['session'],state['broker'],quantity=qty,limit_price=limit)
+            def done(value):
+                if quantity.get().strip()!=str(qty) or price.get().strip()!=limit:
+                    message.set('Inputs changed while preparing. Prepare and review again.'); return
+                state['prepared']=value
+                confirmed.set(False)
+                order=value['order']
+                show('NOT SUBMITTED — REVIEW THIS PAPER ORDER\n'+json.dumps(order,indent=2)+'\n\nIEX quote: '+json.dumps(value['quote'])+'\n\nDay limit order; not extended hours. It may remain unfilled. This review expires after 60 seconds; state is refreshed again before dispatch.')
+                message.set('Review the side, instrument, quantity, limit and signal date, then explicitly confirm below.')
+            self._start('Preparing the fixed paper decision with fresh account state…',operation,done,on_error=message.set)
+        prepare_button=ttk.Button(panel,text='Prepare paper limit order',command=prepare,state='disabled'); prepare_button.pack(anchor='w',pady=5)
+        ttk.Checkbutton(panel,text='I approve exactly the displayed PAPER symbol, side, quantity and limit price. Submit once.',variable=confirmed).pack(anchor='w',pady=5)
+        def submit():
+            if self.busy: return
+            if state['prepared'] is None or not confirmed.get(): message.set('Prepare and explicitly confirm the displayed concrete paper order first.'); return
+            reviewed=json.loads(json.dumps(state['prepared'])); state['prepared']=None; confirmed.set(False)
+            def operation():
+                from paper_pilot import dispatch
+                return dispatch(reviewed,state['broker'],confirmed=True)
+            def done(value):
+                show_state(value)
+                message.set('No POST was attempted; the committed intent remains blocked for manual investigation.' if value['outcome']=='not_submitted' else 'One paper submission attempt recorded. Broker acceptance is not a fill. Reconcile before any further order; never retry an unknown outcome.')
+            self._start('Refreshing and submitting ONE confirmed paper limit order…',operation,done,on_error=message.set)
+        ttk.Button(panel,text='Submit confirmed PAPER order once',command=submit).pack(anchor='w',pady=5)
+        def close():
+            if self.busy: message.set('Wait for the operation to finish. Stop prevents only new intents; committed requests may already be in flight.'); return
+            if state['session'] is not None and not stop(): return
+            state['broker']=None; state['prepared']=None
+            shell.destroy()
+        shell.protocol('WM_DELETE_WINDOW',close)
 
     def preview_saved_strategy(self):
         if self.busy: return
