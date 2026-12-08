@@ -1,0 +1,59 @@
+# Research AI implementation progress
+
+## 2026-12-08 - completed evaluation foundation
+
+- Full requested scope is preserved in [the original proposal](research-ai-extension-request.md)
+  and tracked by [TODO](../TODO.md). Starting repository checkpoint: `b691bc5`.
+- Inspected the existing PDF reader, custom strategy schema, Ollama client,
+  simulation/paper boundaries, dependency list and tests. Reused those components.
+- Added seven versioned synthetic text cases with explicit expected concepts,
+  statuses and page pointers, plus ten structural guard/control fixtures.
+- Added deterministic scoring, an opt-in local runner, experiment/provenance
+  metadata and a typed interpretation statistics API. Original structured
+  interpretation still returns the same validated dictionary and prompt/settings.
+- Verified: **121 regression tests passed**; seven fixture cases completed;
+  eight invalid structural outputs rejected and both valid controls accepted.
+- Measured: local `qwen3.5:9b` completed **7/7** cases with one attempt per case.
+  All 18 expected lexical/status probes and ten expected-page intersections
+  matched; zero of five forbidden surfaces flagged. These are limited software
+  probes, not semantic accuracy or a prompt-injection security guarantee.
+- Mean interpretation latency: **15.84 seconds**.
+  API counts were available for all seven calls. No quality improvement claim.
+- Dataset hash: `a8c8035aa409d381ddd1fb26a53becfa772d92131e5817e3c7342984892c4ea6`.
+  Experiment: `research-eval-20261208T210106772524Z`.
+- Local ignored artifacts: `outputs/signalforge-research-eval-fixtures-initial-20261208.json`
+  and `outputs/signalforge-research-eval-live-initial-20261208.json`. No raw response
+  fields were saved in the live report. Source byte hashes are included there.
+- Architecture/metrics/reproduction: [plan](research-ai-plan.md),
+  [methodology](research-evaluation.md), [measured results](evaluation-results.md)
+  and [verified résumé notes](verified-capabilities.md).
+- Agents used: independent Reviewer, capabilities/client-metadata specialist,
+  execution-design/documentation specialist and credit monitor. Development
+  decisions stayed with native OpenAI agents; local Ollama handled synthetic
+  research interpretation for evaluation, not development architecture.
+- No new dependencies, LangGraph, embeddings/index, Langfuse integration,
+  human-adjudicated corpus or broker execution were added. Existing broker and
+  deterministic finance modules were preserved.
+
+## Next checkpoint
+
+Implement page-aware PDF chunks and deterministic document/page provenance
+interfaces before selecting local embedding/vector storage. Keep unsupported
+research descriptive and block unsupported executable promotion. Then continue
+through the [acceptance checklist](../TODO.md); do not mark the entire extension
+complete from this initial evaluation slice.
+
+## Resume protocol
+
+1. Inspect the repository and relevant instructions; confirm the current commit
+   and preserve unrelated changes. A written checkpoint is not proof of completion.
+2. Run the regression suite and fixture command in the methodology. Confirm
+   artifact mode, dataset/prompt/source hashes and model/tag identity before
+   comparing measured runs. Regenerate missing ignored reports with new names.
+3. Keep stochastic model measurements separate from deterministic guard tests;
+   expand human-adjudicated labels before reporting semantic accuracy.
+4. Record each tested milestone here and update TODO/README after verification.
+
+Do not record credentials, account information, raw private papers or unredacted
+model prompts/responses in shared logs. Hashes detect changes; they do not prove
+source authenticity or claim support.

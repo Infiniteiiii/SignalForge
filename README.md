@@ -330,6 +330,32 @@ out of Git. The ignore rules cover common locations and formats, but review
 `git status` before committing: saved exports can be placed anywhere, and ignore
 rules do not remove files that are already tracked.
 
+## Research AI extension and evaluation
+
+The requested LangGraph, local retrieval/vector indexing, Langfuse and broader
+LLM evaluation work is tracked in [TODO.md](TODO.md), with the
+[complete request](docs/research-ai-extension-request.md),
+[implementation plan](docs/research-ai-plan.md) and
+[checkpoint log](docs/implementation-progress.md).
+
+The first slice adds a versioned seven-case synthetic evaluation harness and
+an opt-in local model run. It reports schema guards, lexical concept coverage,
+expected-page reference hits, probe flags, latency, actual available token
+counts and failures. These are software/lexical probes, **not semantic accuracy,
+factual source verification or trading approval**. LangGraph, embedding/vector
+retrieval, Langfuse and Pydantic integration are still planned; no such packages
+were added for this milestone.
+
+```powershell
+.\.venv\Scripts\python.exe -m evaluation.run --fixtures
+.\.venv\Scripts\python.exe -m evaluation.run --live --output outputs/signalforge-research-eval.json
+```
+
+Live evaluation starts/checks the installed local model first. It sends only the
+built-in synthetic snippets, makes one attempt per case and saves no responses
+by default. Read the [metric definitions and reproduction guide](docs/research-evaluation.md)
+and [measured results](docs/evaluation-results.md) before interpreting scores.
+
 ## Roadmap
 
 1. Expand paper extraction and supported strategy/data types without hiding

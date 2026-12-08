@@ -1,0 +1,88 @@
+# SignalForge research AI work
+
+The [full request](docs/research-ai-extension-request.md) is the source of truth.
+See the [implementation plan](docs/research-ai-plan.md) and [progress log](docs/implementation-progress.md).
+
+## Completed foundation
+
+- [x] Establish an evaluation baseline with a small labelled fixture dataset,
+  deterministic checks, an optional local Ollama run, typed results and explicit
+  metric definitions. Record the actual commands, results and limitations after
+  verification; do not claim semantic accuracy from keyword coverage.
+  Completed 2026-12-08: [methodology](docs/research-evaluation.md),
+  [measured results](docs/evaluation-results.md), and 121 passing regression tests.
+
+Next: page-aware source chunks and evidence/provenance interfaces (section 2);
+the graph, vector retrieval, Langfuse and human-adjudicated evaluation remain open.
+
+## Acceptance checklist
+
+### 1. Controlled LangGraph workflow
+
+- [ ] Inspect and reuse the existing ingestion, interpretation, handoff,
+  simulation and tests. Define typed state for ingestion, parsing, retrieval,
+  hypothesis/rule extraction, specification mapping, schema validation,
+  evidence review, deterministic preflight and human approval.
+- [ ] Add explicit conditional transitions, bounded retries, error handling,
+  checkpoints and stop conditions. Incomplete or invalid specs must stop before
+  simulation; human approval remains distinct from schema or model output.
+- [ ] Add Pydantic boundary validation to the orchestrated workflow while preserving
+  existing validators and serialized contracts; current `strategy_spec.py` is
+  custom validation, not Pydantic. Avoid unnecessary autonomous agents.
+
+### 2. Retrieval and evidence
+
+- [ ] Extract page-aware PDF text, chunk with document/page metadata, generate
+  embeddings and persist a local vector index. Evaluate lightweight local index
+  and embedding choices against the available hardware and Ollama setup.
+- [ ] Retrieve passages for hypotheses and rules, preserve source attribution,
+  and flag or reject unsupported claims before advancement. Citation/page
+  references are evidence pointers, not proof: a person must verify support;
+  deterministic checks remain authoritative for supported simulation rules.
+
+### 3. Langfuse observability
+
+- [ ] Add opt-in experiment-linked traces for LLM requests/responses, model
+  identity, prompt version, stages, retrieval, latency, token counts where
+  available, failures, schema errors, retries, unsupported claims and evaluation
+  results. Default to metadata rather than raw request/response content.
+- [ ] Default to local/private operation and a documented telemetry allowlist;
+  exclude credentials, account information and document content by default.
+  Telemetry outages must not alter deterministic simulation or risk behavior.
+
+### 4. Evaluation
+
+- [ ] Build an independently human-adjudicated corpus with positive, negative, ambiguous,
+  malformed and adversarial cases: missing parameters, contradictions, invalid
+  JSON, unsupported assumptions and document-embedded prompt injection.
+- [ ] Define and measure hypothesis/rule extraction, schema compliance,
+  attribution, unsupported claims, retrieval relevance, latency, invalid-output
+  rejection and workflow completion/failure. Distinguish deterministic
+  regression checks from stochastic model evaluation; use manual adjudication
+  where labels or semantic correctness require judgment.
+
+### 5. Integration and verification
+
+- [ ] Preserve working behavior and compatibility where practical; use typed
+  interfaces, targeted unit/integration checks and the existing regression suite.
+- [ ] Document architecture decisions and reproducible commands; update README;
+  record actual test results, evaluation measurements and limitations. Use the
+  reviewer, mapping, strategy preflight, simulation, platform feature and credit
+  monitoring agents where available and appropriate; do not assume persistence.
+- [ ] Add no new broker execution or live trading as part of this extension.
+  Preserve the existing manual paper pilot without expanding its authority.
+
+### 6. Credit efficiency and continuity
+
+- [ ] Reuse existing modules, deterministic scripts and local Ollama where
+  appropriate for non-sensitive work. Keep a persistent progress log and
+  checkpoints that identify inputs, artifacts and verification results.
+- [ ] On resumption, inspect current state and verify checkpoints and outputs
+  before relying on them; never mark unfinished or unverified work complete.
+
+### 7. Final deliverables
+
+- [ ] Summarize implemented features, architecture, tests, labelled data,
+  evaluation methods, measured results, limitations and exact reproduction.
+- [ ] Write résumé bullets based only on completed, verified functionality;
+  never describe planned work as completed.
