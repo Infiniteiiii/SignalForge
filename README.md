@@ -14,6 +14,8 @@ The Windows desktop app can:
 - Create, save and reopen a structured interpretation of a paper, including
   unverified claims, inferences, unknowns and suggested physical-page references,
   even when the backtester cannot execute its idea.
+- Compare individual claims with physical-page passages, search by keywords,
+  and save user judgments with exact quote/provenance checks.
 - Use a structured interpretation as context for an Ollama rule proposal,
   carrying unknowns into human review; run supported rules against a
   user-supplied daily OHLCV CSV.
@@ -330,6 +332,37 @@ out of Git. The ignore rules cover common locations and formats, but review
 `git status` before committing: saved exports can be placed anywhere, and ignore
 rules do not remove files that are already tracked.
 
+## Checking a paper claim against its source
+
+Choose a PDF and generate or open its **Structured interpretation**, then select
+**Check sources** inside that dialog. Pick a claim to see passages from its
+suggested physical PDF pages, or enter keywords and **Search all pages**. Recorded
+passages appear first when revisiting a claim. Blank pages and missing citations
+remain visible limitations; check the original PDF when needed.
+
+The source viewer records a whole displayed passage with your **Supports**,
+**Contradicts** or **Unclear** judgment and optional notes. Use **Record / update
+judgment**, then **Save source review** to keep a durable copy. Up to five passages
+can be recorded per claim; the selected judgment can be updated or removed.
+Unsaved recorded findings remain in memory until the app closes. Save before
+closing or replacing the review if you need to keep it.
+
+Reopening a review requires the matching PDF and structured interpretation.
+SignalForge re-extracts the file and checks the document hash, extractor version,
+physical page, passage identity, character offsets and exact text. Changed
+interpretations or extraction settings require review again. Existing files are
+never overwritten. Exports contain selected paper text and your notes: store
+these privately and outside Git. Default `signalforge-source-review*.json`
+filenames are ignored.
+
+These checks establish **where quoted text came from**, not whether it proves a
+claim, matches the visual layout or authorizes a trade. Your judgments stay
+separate from the original unverified claim status. They are not yet inputs to
+AI proposals or backtest rules; keep the existing strategy review before running
+a simulation. Search is deterministic keyword overlap, not embedding/vector or
+semantic retrieval. No model, cloud service or broker is called by this feature.
+See [source evidence architecture and reproduction](docs/source-evidence.md).
+
 ## Research AI extension and evaluation
 
 The requested LangGraph, local retrieval/vector indexing, Langfuse and broader
@@ -342,8 +375,8 @@ The first slice adds a versioned seven-case synthetic evaluation harness and
 an opt-in local model run. It reports schema guards, lexical concept coverage,
 expected-page reference hits, probe flags, latency, actual available token
 counts and failures. These are software/lexical probes, **not semantic accuracy,
-factual source verification or trading approval**. LangGraph, embedding/vector
-retrieval, Langfuse and Pydantic integration are still planned; no such packages
+factual source verification or trading approval**. Page-aware source passages and exact-location review are also implemented.
+LangGraph, embedding/vector retrieval, Langfuse and Pydantic integration are still planned; no such packages
 were added for this milestone.
 
 ```powershell
@@ -369,5 +402,6 @@ and [measured results](docs/evaluation-results.md) before interpreting scores.
 
 The committed tests cover the local development helper, structured research
 descriptions, interpretation handoff, comparison reports, report reopening and frozen-rule later-data validation, local service readiness, and the manual
-paper pilot and session monitor using fake broker responses. Other components do not yet have a comprehensive test suite. Do not commit private papers,
+paper pilot and session monitor using fake broker responses, plus source
+passage provenance and user-review save/reopen checks. Other components do not yet have a comprehensive test suite. Do not commit private papers,
 data or credentials.

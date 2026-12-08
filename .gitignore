@@ -34,6 +34,7 @@ runs/
 reports/
 signalforge-paper-monitor*.json
 signalforge-research-eval*.json
+signalforge-source-review*.json
 *.pdf
 *.csv
 *.parquet

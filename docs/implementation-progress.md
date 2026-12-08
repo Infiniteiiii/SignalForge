@@ -35,11 +35,36 @@
   human-adjudicated corpus or broker execution were added. Existing broker and
   deterministic finance modules were preserved.
 
+## 2026-12-08 - completed source-passage review foundation
+
+- Starting repository checkpoint: `69e3ba3` (evaluation baseline and proposal TODO).
+- Added bounded physical-page extraction from a single PDF byte snapshot,
+  page-local windows with stable document/extraction/content IDs and lexical
+  candidate search. Literal `[Page 99]` text cannot create a physical page.
+- Added separate review records tied to the entire interpretation and exact
+  claim/passage content. Save/reopen re-extracts the PDF and rejects changed
+  pages, offsets, quotes, versions or specification. User relations remain
+  unverified judgments; original claim/executable schemas are unchanged.
+- Added **Structured interpretation → Check sources** without another main
+  toolbar button. The viewer handles cited/blank pages, keyword search,
+  whole-passage judgments, private save/reopen and stale-window edits.
+- Verified: **136 regression tests passed** (15 new source/review checks), plus
+  hidden desktop startup and the full synthetic-PDF review workflow. Tests
+  cover exact locations, blank pages, forged page markers, changed sources,
+  no-overwrite exports, per-claim limits and user-label/non-approval separation.
+- Private default `signalforge-source-review*.json` exports are Git-ignored.
+  No sample/private PDF, extracted text export, model request, new dependency,
+  broker execution or cloud telemetry was added to the repository.
+- Source and API details: [source evidence](source-evidence.md). Native Reviewer,
+  Capabilities, Execution design and Credit monitor agents were used. Important
+  logic remained with OpenAI agents; this deterministic feature needs no LLM.
+
 ## Next checkpoint
 
-Implement page-aware PDF chunks and deterministic document/page provenance
-interfaces before selecting local embedding/vector storage. Keep unsupported
-research descriptive and block unsupported executable promotion. Then continue
+Evaluate lightweight local embedding and persistent vector-index options
+against the actual hardware and the existing source IDs. Design retrieval and
+human-adjudicated relevance labels before reporting semantic quality. Keep
+unsupported research descriptive and block unsupported executable promotion. Then continue
 through the [acceptance checklist](../TODO.md); do not mark the entire extension
 complete from this initial evaluation slice.
 

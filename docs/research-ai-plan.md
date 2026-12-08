@@ -25,9 +25,11 @@ state again when work resumes; installed packages can change.
    fixtures, deterministic checks and an opt-in Ollama evaluation with typed
    result records. [Measured results](evaluation-results.md) record the initial
    run; denominators and failure categories are defined in the methodology. Keyword matching is an observable proxy, not semantic accuracy.
-2. **Source evidence.** Reuse PDF extraction to produce bounded, page-aware
-   chunks with stable document identifiers. Add deterministic provenance checks
-   and interfaces for manual review of cited passages and unsupported claims.
+2. **Source evidence — implemented first slice (2026-12-08).** Added bounded,
+   page-local chunks and exact-location bindings for user review, preserving
+   the original PDF/strategy APIs. [Source evidence](source-evidence.md) records
+   the limits: location checks and human labels do not establish semantic support.
+   Automatic claim grounding/rejection and use of evidence in model proposals remain planned.
 3. **Local retrieval.** Compare embedding models and persistent index options
    on the user's actual machine: installation, memory, latency, repeatability,
    maintenance and privacy. Pick only after measurement; preserve source/page

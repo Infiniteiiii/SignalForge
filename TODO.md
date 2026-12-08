@@ -12,8 +12,14 @@ See the [implementation plan](docs/research-ai-plan.md) and [progress log](docs/
   Completed 2026-12-08: [methodology](docs/research-evaluation.md),
   [measured results](docs/evaluation-results.md), and 121 passing regression tests.
 
-Next: page-aware source chunks and evidence/provenance interfaces (section 2);
-the graph, vector retrieval, Langfuse and human-adjudicated evaluation remain open.
+- [x] Add bounded physical-page source passages, stable document/extraction IDs,
+  deterministic keyword candidates, and exact quote bindings for separate user
+  judgments. Reopening re-extracts the PDF; this does not verify semantic support.
+  Verified 2026-12-08: 136 regression tests and the synthetic desktop workflow.
+  See [source evidence](docs/source-evidence.md).
+
+Next: evaluate local embedding and persistent vector-index options (section 2);
+the graph, semantic retrieval, Langfuse and human-adjudicated evaluation remain open.
 
 ## Acceptance checklist
 
@@ -32,9 +38,11 @@ the graph, vector retrieval, Langfuse and human-adjudicated evaluation remain op
 
 ### 2. Retrieval and evidence
 
-- [ ] Extract page-aware PDF text, chunk with document/page metadata, generate
-  embeddings and persist a local vector index. Evaluate lightweight local index
-  and embedding choices against the available hardware and Ollama setup.
+- [x] Extract bounded page-aware PDF text and page-local chunks with document,
+  extractor-version, physical-page and character-offset provenance. Provide a
+  manual quote review and deterministic lexical candidate search.
+- [ ] Generate embeddings and persist a local vector index. Evaluate lightweight
+  local index and embedding choices against the available hardware and Ollama setup.
 - [ ] Retrieve passages for hypotheses and rules, preserve source attribution,
   and flag or reject unsupported claims before advancement. Citation/page
   references are evidence pointers, not proof: a person must verify support;

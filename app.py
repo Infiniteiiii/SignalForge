@@ -61,6 +61,7 @@ class ResearchApp:
         self.paper_path=None
         self.drafts={}
         self.structured_drafts={}
+        self.evidence_reviews={}
         self.draft_sources={}
         self.proposals={}
         self.proposal_handoffs={}
@@ -246,9 +247,199 @@ class ResearchApp:
         dialog=tk.Toplevel(self.window); dialog.title('Structured interpretation'); dialog.geometry('530x220'); dialog.minsize(490,200)
         ttk.Label(dialog,text='Create or reopen a structured interpretation of the selected PDF. Claims and page references need your review. This does not run a backtest.',wraplength=480).pack(anchor='w',padx=14,pady=12)
         row=ttk.Frame(dialog); row.pack(anchor='w',padx=14,pady=4)
-        for label,action in (('Generate',self.interpret_structured),('View',self.view_structured),('Save',self.save_structured),('Open',self.open_structured)):
+        for label,action in (('Generate',self.interpret_structured),('View',self.view_structured),('Save',self.save_structured),('Open',self.open_structured),('Check sources',self.check_sources)):
             ttk.Button(row,text=label,command=lambda fn=action:(dialog.destroy(),fn())).pack(side='left',padx=(0,8))
         ttk.Label(dialog,text='Results appear in the main window. To reopen a saved interpretation, select its matching PDF first.',wraplength=480).pack(anchor='w',padx=14,pady=12)
+
+    def check_sources(self):
+        if self.busy: return
+        paper=self.paper_path; bound=self.structured_drafts.get(paper)
+        if paper is None or bound is None:
+            self.status.set('Choose the PDF and generate or open its structured interpretation first.'); return
+        bound=json.loads(json.dumps(bound))
+        def operation():
+            from source_bundle import build_source
+            from source_evidence import new_review,validate_review
+            source=build_source(paper)
+            review=new_review(source,bound)
+            key=(paper,review['spec_sha256'],json.dumps(review['source'],sort_keys=True))
+            saved=self.evidence_reviews.get(key)
+            if saved is not None: review=validate_review(saved,source,bound)
+            return source,review,key
+        def done(value):
+            if self.paper_path!=paper or self.structured_drafts.get(paper)!=bound:
+                self.status.set('The selected paper or interpretation changed. Open source review again.'); return
+            source,review,key=value
+            self.evidence_reviews[key]=json.loads(json.dumps(review))
+            self.show_source_review(paper,bound,source,review,key)
+        self._start('Preparing physical-page passages for source review…',operation,done)
+
+    def show_source_review(self,paper,bound,source,review,key):
+        shell=tk.Toplevel(self.window); shell.title('Compare claims with source passages'); shell.geometry('1020x850')
+        canvas=tk.Canvas(shell,highlightthickness=0); scroll=ttk.Scrollbar(shell,orient='vertical',command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); canvas.pack(side='left',fill='both',expand=True)
+        panel=ttk.Frame(canvas,padding=14); item=canvas.create_window((0,0),window=panel,anchor='nw')
+        panel.bind('<Configure>',lambda _event:canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda event:canvas.itemconfigure(item,width=event.width))
+        ttk.Label(panel,text='Compare each claim with the paper',font=('Segoe UI',14,'bold')).pack(anchor='w')
+        ttk.Label(panel,text=str(paper),wraplength=950).pack(anchor='w',pady=4)
+        ttk.Label(panel,text='Choose a claim, read a whole source passage and record your own judgment. Exact text checks its location, not whether the claim is true. Text extraction can omit or reorder tables/equations; compare the original PDF.',wraplength=950).pack(anchor='w',pady=4)
+        state={'source':source,'review':review,'key':key,'passages':[],'dirty':False}
+        message=tk.StringVar(value='Choose a claim. Judgments remain local until you save the source review.')
+        ttk.Label(panel,textvariable=message,wraplength=950).pack(anchor='w',pady=4)
+        claims_frame=ttk.LabelFrame(panel,text='1. Interpretation claims',padding=6); claims_frame.pack(fill='x',pady=4)
+        claims=tk.Listbox(claims_frame,height=5,exportselection=False)
+        claim_scroll=ttk.Scrollbar(claims_frame,orient='vertical',command=claims.yview)
+        claims.configure(yscrollcommand=claim_scroll.set); claim_scroll.pack(side='right',fill='y'); claims.pack(fill='x')
+        for index,claim in enumerate(bound['spec']['claims'],1): claims.insert('end',str(index)+'. '+claim['topic']+' - '+claim['status'].replace('_',' '))
+        def text_box(height,editable=False):
+            frame=ttk.Frame(panel);frame.pack(fill='x',pady=3)
+            widget=tk.Text(frame,height=height,wrap='word',state='normal' if editable else 'disabled')
+            bar=ttk.Scrollbar(frame,orient='vertical',command=widget.yview)
+            widget.configure(yscrollcommand=bar.set);bar.pack(side='right',fill='y');widget.pack(side='left',fill='x',expand=True)
+            return widget
+        claim_text=text_box(4)
+        row=ttk.Frame(panel); row.pack(fill='x',pady=4)
+        query=tk.StringVar()
+        ttk.Label(row,text='Keywords').pack(side='left'); ttk.Entry(row,textvariable=query,width=35).pack(side='left',padx=6)
+        passage_list=tk.Listbox(panel,height=4,exportselection=False)
+        passage_list.pack(fill='x',pady=3)
+        passage_label=tk.StringVar(value='No passage selected')
+        ttk.Label(panel,textvariable=passage_label,wraplength=950).pack(anchor='w')
+        quote=text_box(8)
+        judgments=tk.StringVar(value='Unclear')
+        judgment_row=ttk.Frame(panel); judgment_row.pack(anchor='w',pady=4)
+        ttk.Label(judgment_row,text='Your judgment').pack(side='left')
+        ttk.Combobox(judgment_row,textvariable=judgments,values=('Supports','Contradicts','Unclear'),state='readonly',width=16).pack(side='left',padx=6)
+        ttk.Label(panel,text='Your notes (optional, up to 2,000 characters)').pack(anchor='w')
+        notes=text_box(3,editable=True)
+        def show(widget,text):
+            widget.configure(state='normal'); widget.delete('1.0','end'); widget.insert('1.0',text); widget.configure(state='disabled')
+        def selected_claim():
+            choice=claims.curselection()
+            return choice[0]+1 if choice else None
+        def selected_passage():
+            choice=passage_list.curselection()
+            return state['passages'][choice[0]] if choice else None
+        def context():
+            if self.paper_path!=paper or self.structured_drafts.get(paper)!=bound:
+                raise ValueError('The selected PDF or interpretation changed. Reopen source review.')
+            if self.evidence_reviews.get(state['key'])!=state['review']:
+                raise ValueError('This review changed in another window. Reopen it before editing.')
+            if file_sha256(paper)!=state['source'].document_sha256:
+                raise ValueError('The PDF changed. Reopen it and review its source again.')
+        def choose_passage(_event=None):
+            passage=selected_passage()
+            if passage is None:
+                show(quote,''); passage_label.set('No passage selected'); return
+            passage_label.set('Physical PDF page '+str(passage.page)+'. The whole displayed passage will be recorded.')
+            show(quote,passage.text)
+            match=next((finding for finding in state['review']['findings'] if (finding['claim_index'],finding['chunk_id'])==(selected_claim(),passage.chunk_id)),None)
+            judgments.set(match['relation'].title() if match else 'Unclear')
+            notes.delete('1.0','end');notes.insert('1.0',match['notes'] if match else '')
+        def passages(cited=True):
+            index=selected_claim()
+            if index is None: message.set('Choose an interpretation claim first.'); return
+            from source_bundle import find_passages
+            try:
+                pages=bound['spec']['claims'][index-1]['pages'] if cited else None
+                found=find_passages(state['source'],query='' if cited else query.get(),pages=pages,limit=30)
+                if cited:
+                    lookup={item.chunk_id:item for item in state['source'].chunks}
+                    recorded=[lookup[finding['chunk_id']] for finding in state['review']['findings'] if finding['claim_index']==index]
+                    included={item.chunk_id for item in recorded}
+                    found=(recorded+[item for item in found if item.chunk_id not in included])[:30]
+            except ValueError as exc: message.set(str(exc)); return
+            state['passages']=found; passage_list.delete(0,'end')
+            for number,passage in enumerate(found,1):
+                passage_list.insert('end',str(number)+'. Page '+str(passage.page)+' - '+passage.text.replace('\n',' ')[:90])
+            if found:
+                passage_list.selection_set(0);choose_passage()
+                message.set(('Recorded passages first, then up to 30 passages on AI-suggested pages. ' if cited else 'Keyword-overlap candidates across the whole PDF; this is not semantic retrieval. ')+str(len(found))+' passage(s) shown.')
+            else:
+                choose_passage()
+                message.set('No passages found. Suggested pages can be missing or blank; try keywords across all pages and check the original PDF.')
+        def update_claim_text():
+            index=selected_claim()
+            if index is None: return
+            claim=bound['spec']['claims'][index-1]
+            recorded=[finding for finding in state['review']['findings'] if finding['claim_index']==index]
+            show(claim_text,claim['statement']+'\nAI-suggested physical pages: '+(', '.join(map(str,claim['pages'])) or 'none')+'\nRecorded user judgments: '+str(len(recorded))+' / 5. Claim status stays unverified.')
+            return index
+        def choose_claim(_event=None):
+            if update_claim_text() is not None: passages()
+        ttk.Button(row,text='Show cited pages',command=lambda:passages(True)).pack(side='left',padx=4)
+        ttk.Button(row,text='Search all pages',command=lambda:passages(False)).pack(side='left',padx=4)
+        claims.bind('<<ListboxSelect>>',choose_claim);passage_list.bind('<<ListboxSelect>>',choose_passage)
+        def publish(review):
+            state['review']=review; state['dirty']=True
+            self.evidence_reviews[state['key']]=json.loads(json.dumps(review))
+        def record():
+            if self.busy: return
+            index=selected_claim(); passage=selected_passage()
+            if index is None or passage is None: message.set('Choose a claim and a whole source passage first.'); return
+            try:
+                context()
+                from source_evidence import add_finding
+                updated=add_finding(state['review'],state['source'],bound,claim_index=index,chunk_id=passage.chunk_id,relation=judgments.get().lower(),notes=notes.get('1.0','end-1c'))
+            except (ValueError,OSError) as exc: message.set(str(exc) if isinstance(exc,ValueError) else 'The PDF could not be checked.'); return
+            publish(updated);update_claim_text()
+            message.set('User judgment recorded in memory. Save the source review to keep it. This does not approve a strategy or change its rules.')
+        actions=ttk.Frame(panel);actions.pack(anchor='w',pady=4)
+        ttk.Button(actions,text='Record / update judgment',command=record).pack(side='left')
+        def remove():
+            if self.busy: return
+            index=selected_claim();passage=selected_passage()
+            if index is None or passage is None: message.set('Choose a claim and passage first.'); return
+            try:
+                context()
+                from source_evidence import remove_finding
+                publish(remove_finding(state['review'],state['source'],bound,claim_index=index,chunk_id=passage.chunk_id))
+                judgments.set('Unclear');notes.delete('1.0','end');update_claim_text()
+                message.set('Selected user judgment removed in memory. Save a new review file to keep this version.')
+            except (ValueError,OSError) as exc: message.set(str(exc) if isinstance(exc,ValueError) else 'The PDF could not be checked.')
+        ttk.Button(actions,text='Remove selected judgment',command=remove).pack(side='left',padx=8)
+        def save():
+            if self.busy: return
+            try: context()
+            except (ValueError,OSError) as exc: message.set(str(exc) if isinstance(exc,ValueError) else 'The PDF could not be checked.'); return
+            name=filedialog.asksaveasfilename(parent=shell,title='Save private source review',defaultextension='.json',initialfile='signalforge-source-review.json',filetypes=[('JSON files','*.json')])
+            if not name: return
+            if Path(name).suffix.lower()!='.json': message.set('Choose a .json filename.'); return
+            snapshot=json.loads(json.dumps(state['review']))
+            def operation():
+                from source_evidence import save_review
+                try: save_review(name,snapshot,pdf_path=paper,bound=bound)
+                except FileExistsError: raise ValueError('That review file exists; choose a new name. Nothing was overwritten.') from None
+            def done(_value): state['dirty']=False;message.set('Source review saved: '+str(name))
+            self._start('Rechecking exact passages and saving the private review…',operation,done,on_error=message.set)
+        def open_saved():
+            if self.busy: return
+            try: context()
+            except (ValueError,OSError) as exc: message.set(str(exc) if isinstance(exc,ValueError) else 'The PDF could not be checked.'); return
+            name=filedialog.askopenfilename(parent=shell,title='Open source review for this PDF and interpretation',filetypes=[('JSON files','*.json')])
+            if not name: return
+            def operation():
+                from source_evidence import load_review
+                return load_review(name,pdf_path=paper,bound=bound)
+            def done(value):
+                if self.paper_path!=paper or self.structured_drafts.get(paper)!=bound:
+                    message.set('The selected paper or interpretation changed. Reopen source review.'); return
+                loaded,current=value
+                state['source']=current;state['review']=loaded;state['dirty']=False
+                state['key']=(paper,loaded['spec_sha256'],json.dumps(loaded['source'],sort_keys=True))
+                self.evidence_reviews[state['key']]=json.loads(json.dumps(loaded))
+                choose_claim();message.set('Saved review reopened after checking the PDF, interpretation and each exact passage. Judgments remain user assertions.')
+            self._start('Rebuilding the PDF and checking the saved source review…',operation,done,on_error=message.set)
+        ttk.Button(actions,text='Save source review',command=save).pack(side='left',padx=8)
+        ttk.Button(actions,text='Open saved review',command=open_saved).pack(side='left',padx=8)
+        ttk.Label(panel,text='Saved reviews contain selected source text and your notes; keep them private. Notes support manual research review and are not yet inputs to model proposals or backtest rules. Save before closing or replacing this view to keep a durable copy.',wraplength=950).pack(anchor='w',pady=6)
+        def close():
+            if self.busy: message.set('Wait for the current operation to finish before closing.'); return
+            shell.destroy()
+        shell.protocol('WM_DELETE_WINDOW',close)
+        if bound['spec']['claims']:
+            claims.selection_set(0);choose_claim()
 
     def interpret_structured(self):
         if self.busy: return
