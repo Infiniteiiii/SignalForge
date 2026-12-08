@@ -40,8 +40,9 @@ Unless the user explicitly directs otherwise:
 - Before finishing a meaningful feature, run relevant tests, review changed
   files, check regressions and secrets, obtain independent review for significant
   changes, and update documentation when behavior changes.
-- Confirm the repository is private before a push; never change its visibility
-  automatically. Commit descriptively and push completed, tested milestones
+- The owner intentionally made the repository public. Keep that visibility;
+  never change it automatically. Review staged files for private information
+  before each push. Commit descriptively and push completed, tested milestones
   to `origin/main`; do not push incomplete or failing work. Stage only reviewed
   task-related changes and preserve unrelated user work. Never commit
   credentials, `.env`, local models, private data or machine-specific generated
