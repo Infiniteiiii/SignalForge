@@ -16,8 +16,9 @@ confirmed paper pilot; this extension adds no broker execution.
 The current requirements list PyMuPDF and tzdata. A project-venv module check
 found no `langgraph`, `pydantic`, `langfuse`, `chromadb`, `faiss` or
 `sentence_transformers`. No embedding/index integration or semantic retrieval
-pipeline was found in the inspected project. Verify the environment and project
-state again when work resumes; installed packages can change.
+pipeline was found at that starting checkpoint. Local embedding retrieval has
+since been added using the standard library and Ollama; see below. Verify the
+environment and project state again when work resumes; installed packages can change.
 
 ## Dependency order
 
@@ -30,10 +31,11 @@ state again when work resumes; installed packages can change.
    the original PDF/strategy APIs. [Source evidence](source-evidence.md) records
    the limits: location checks and human labels do not establish semantic support.
    Automatic claim grounding/rejection and use of evidence in model proposals remain planned.
-3. **Local retrieval.** Compare embedding models and persistent index options
-   on the user's actual machine: installation, memory, latency, repeatability,
-   maintenance and privacy. Pick only after measurement; preserve source/page
-   attribution and keep retrieval results untrusted.
+3. **Local retrieval — initial implementation.** Local `embeddinggemma:300m`
+   embeddings, a project-local SQLite cache and exact cosine ranking provide
+   attributed candidates to bounded excerpt interpretation. See the
+   [decision, measured smoke check and limits](local-retrieval.md). Retrieval
+   quality and semantic claim support remain unproven; candidates stay untrusted.
 4. **Controlled graph.** Integrate LangGraph around explicit typed state and
    existing validated components. Include ingestion, parsing, retrieval,
    hypothesis and rule extraction, spec mapping, Pydantic boundary validation preserving existing contracts,

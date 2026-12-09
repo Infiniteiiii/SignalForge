@@ -59,14 +59,46 @@
   Capabilities, Execution design and Credit monitor agents were used. Important
   logic remained with OpenAI agents; this deterministic feature needs no LLM.
 
+## 2026-12-08 - completed initial local retrieval integration
+
+- Starting checkpoint: `cd5caf7`. Added explicit loopback `/api/embed` calls,
+  `embeddinggemma:300m`, a project-local SQLite vector cache and deterministic
+  cosine ranking of original physical-page passages. No new Python dependencies.
+- Installed the 622 MB embedding model explicitly for this milestone; the app
+  itself never downloads models. The machine has approximately 32 GB RAM.
+- Cached vectors bind PDF/page/chunk/extractor/model-digest/pipeline identities.
+  Raw passage/query text is not cached. Corrupt/stale vectors fail closed;
+  new source/model identities create new entries. No global cache eviction yet.
+- Added default-on local passage retrieval inside the existing structured
+  interpretation dialog. The full-paper route remains available by unchecking
+  it. Fixed-topic queries are batched, context is bounded, and citations outside
+  supplied pages are rejected. Recheck the PDF before and after model use.
+- Saved generation notices disclose partial coverage. This does not prove
+  source support, provide arbitrary strategy code or expand backtest/paper/live
+  authority. The later rule proposal retains its existing full-text limits.
+- Verified: **149 regression tests passed** (13 new retrieval/integration tests),
+  application startup and default retrieval dialog routing passed.
+- Live synthetic three-page check: weather query ranked physical page 2 first;
+  768-dimensional vectors were reused. Local `qwen3.5:9b` excerpt interpretation
+  returned six validated claims, 821 input/376 output tokens, 26.40 seconds for
+  interpretation and 102.55 seconds for the full cold workflow. One smoke case
+  establishes connectivity, not semantic accuracy or quality improvement.
+- Shared Codex configuration and connection/proxy environment were unchanged.
+  No private PDF/cache/credentials, raw model output or generated artifact was
+  committed. The original finance, backtest and broker modules were unchanged.
+- Used independent Reviewer, Execution design and Credit monitor. The separate
+  local development helper supplied harmless dummy prose only, reviewed before
+  use in the smoke check. Architecture/integration/review stayed with OpenAI.
+- See [local retrieval](local-retrieval.md) for design, reproduction and limits.
+
 ## Next checkpoint
 
-Evaluate lightweight local embedding and persistent vector-index options
-against the actual hardware and the existing source IDs. Design retrieval and
-human-adjudicated relevance labels before reporting semantic quality. Keep
-unsupported research descriptive and block unsupported executable promotion. Then continue
-through the [acceptance checklist](../TODO.md); do not mark the entire extension
-complete from this initial evaluation slice.
+Connect ingestion, retrieval and interpretation through explicit workflow
+state/checkpoints, reusing the implemented components. Design human-adjudicated
+relevance/support labels before reporting semantic quality. Keep unsupported
+research descriptive and stop unsupported executable promotion. Continue through
+the [acceptance checklist](../TODO.md); do not mark the entire extension complete
+from these foundation milestones.
 
 ## Resume protocol
 

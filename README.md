@@ -16,6 +16,9 @@ The Windows desktop app can:
   even when the backtester cannot execute its idea.
 - Compare individual claims with physical-page passages, search by keywords,
   and save user judgments with exact quote/provenance checks.
+- Retrieve source passages by meaning using a local embedding model and an
+  ignored persistent vector cache; interpret bounded, attributed excerpts with
+  an explicit partial-document warning.
 - Use a structured interpretation as context for an Ollama rule proposal,
   carrying unknowns into human review; run supported rules against a
   user-supplied daily OHLCV CSV.
@@ -74,6 +77,12 @@ saved rules and evaluates later data; and
 read-only paper-account preview. The manual pilot uses a separate, fixed
 paper-only limit-order client and durable journal. Generated Python is not executed.
 
+The optional structured-interpretation route uses `source_bundle.py` for physical
+passages, `local_retrieval.py` for local embeddings/index/search, and
+`research_retrieval.py` to select attributed excerpts for the existing Ollama
+client. This route creates descriptive research only; it cannot approve rules,
+run a simulation or submit an order.
+
 ## Local setup
 
 The current setup is for Windows and has been exercised with Python 3.14.
@@ -84,6 +93,7 @@ repository directory in PowerShell run:
 py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ollama pull qwen3.5:9b
+ollama pull embeddinggemma:300m
 ```
 
 Open **Start SignalForge.cmd**, or run:
@@ -363,9 +373,34 @@ a simulation. Search is deterministic keyword overlap, not embedding/vector or
 semantic retrieval. No model, cloud service or broker is called by this feature.
 See [source evidence architecture and reproduction](docs/source-evidence.md).
 
+## Local passage retrieval
+
+Open **Structured interpretation** and leave **Find relevant source passages
+locally before interpreting** selected, then choose **Generate**. This uses the
+installed `embeddinggemma:300m` for search and `qwen3.5:9b` for interpretation.
+Uncheck the option to use the original full-paper interpretation. The plain
+**Read with Ollama** draft and rule-proposal paths are unchanged.
+
+The app indexes page-local passages, retrieves candidates for six research topics
+and supplies at most 16 complete passages within a 45 KB context budget. The
+output cites only pages supplied in that context. This can omit material rules;
+a matching citation or high similarity score does not verify a claim. Read the
+full paper and use **Check sources** before reviewing executable rules. Large
+papers can now be interpreted from excerpts within the retrieval limits; the
+later rule-proposal step still requires its existing bounded full-paper context.
+
+The cache at `.cache/retrieval.sqlite3` stores identifiers and embedding vectors,
+not raw passage or query text. Vectors can reveal information; keep the cache
+private. `.cache/` and SQLite files are Git-ignored. It is rebuilt for changed
+PDF/extraction/model identities. Close the app before deleting it to clear local
+derived data. Models are never downloaded automatically; missing models or
+service failures produce an error, with no cloud fallback or Codex changes.
+See [retrieval design, limits and reproduction](docs/local-retrieval.md).
+
 ## Research AI extension and evaluation
 
-The requested LangGraph, local retrieval/vector indexing, Langfuse and broader
+Local embedding retrieval is now available as a bounded first implementation.
+The remaining LangGraph workflow, Langfuse and broader
 LLM evaluation work is tracked in [TODO.md](TODO.md), with the
 [complete request](docs/research-ai-extension-request.md),
 [implementation plan](docs/research-ai-plan.md) and
@@ -376,8 +411,9 @@ an opt-in local model run. It reports schema guards, lexical concept coverage,
 expected-page reference hits, probe flags, latency, actual available token
 counts and failures. These are software/lexical probes, **not semantic accuracy,
 factual source verification or trading approval**. Page-aware source passages and exact-location review are also implemented.
-LangGraph, embedding/vector retrieval, Langfuse and Pydantic integration are still planned; no such packages
-were added for this milestone.
+Local embedding retrieval now has a separate [bounded implementation](docs/local-retrieval.md).
+LangGraph, Langfuse and Pydantic integration remain planned; no new Python
+packages were added for these foundation milestones.
 
 ```powershell
 .\.venv\Scripts\python.exe -m evaluation.run --fixtures

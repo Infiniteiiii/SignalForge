@@ -1,8 +1,9 @@
 # Page-aware source evidence
 
-This is the next foundation for the requested retrieval workflow, after the
-[synthetic evaluation baseline](research-evaluation.md). It adds no model,
-embedding, vector service, orchestration framework or broker capability.
+This manual source-review foundation follows the
+[synthetic evaluation baseline](research-evaluation.md). The viewer itself adds
+no model, vector service, orchestration framework or broker capability.
+[Local embedding retrieval](local-retrieval.md) is a separate interpretation path.
 
 ## Implemented workflow
 
@@ -74,9 +75,10 @@ an unverified human assertion and never changes the claim's original status.
 
 These reviews currently assist manual research only; they are not injected into
 model proposals, automatically verified, or used to change/backtest rules. The
-existing human strategy-review gate remains. Semantic evidence evaluation,
-embedding retrieval, a persistent vector index and controlled workflow
-consumption are tracked in [TODO](../TODO.md).
+existing human strategy-review gate remains. Semantic evidence evaluation and
+controlled workflow consumption are tracked in [TODO](../TODO.md). Candidate
+embedding retrieval and a persistent local index are now available separately;
+they do not turn these user judgments into verified facts.
 
 ## Reproduction and interfaces
 

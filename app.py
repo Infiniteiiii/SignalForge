@@ -244,10 +244,18 @@ class ResearchApp:
 
     def structured_dialog(self):
         if self.busy: return
-        dialog=tk.Toplevel(self.window); dialog.title('Structured interpretation'); dialog.geometry('530x220'); dialog.minsize(490,200)
+        dialog=tk.Toplevel(self.window); dialog.title('Structured interpretation'); dialog.geometry('560x270'); dialog.minsize(530,250)
         ttk.Label(dialog,text='Create or reopen a structured interpretation of the selected PDF. Claims and page references need your review. This does not run a backtest.',wraplength=480).pack(anchor='w',padx=14,pady=12)
+        use_retrieval=tk.BooleanVar(dialog,value=True)
+        ttk.Checkbutton(dialog,text='Find relevant source passages locally before interpreting',variable=use_retrieval).pack(anchor='w',padx=14)
+        ttk.Label(dialog,text='Selected excerpts may omit details. Uncheck to use the existing full-paper interpretation.',wraplength=490).pack(anchor='w',padx=14,pady=4)
         row=ttk.Frame(dialog); row.pack(anchor='w',padx=14,pady=4)
-        for label,action in (('Generate',self.interpret_structured),('View',self.view_structured),('Save',self.save_structured),('Open',self.open_structured),('Check sources',self.check_sources)):
+        def generate():
+            selected=use_retrieval.get()
+            dialog.destroy()
+            self.interpret_structured(use_retrieval=selected)
+        ttk.Button(row,text='Generate',command=generate).pack(side='left',padx=(0,8))
+        for label,action in (('View',self.view_structured),('Save',self.save_structured),('Open',self.open_structured),('Check sources',self.check_sources)):
             ttk.Button(row,text=label,command=lambda fn=action:(dialog.destroy(),fn())).pack(side='left',padx=(0,8))
         ttk.Label(dialog,text='Results appear in the main window. To reopen a saved interpretation, select its matching PDF first.',wraplength=480).pack(anchor='w',padx=14,pady=12)
 
@@ -441,11 +449,14 @@ class ResearchApp:
         if bound['spec']['claims']:
             claims.selection_set(0);choose_claim()
 
-    def interpret_structured(self):
+    def interpret_structured(self, *, use_retrieval=False):
         if self.busy: return
         paper=self.paper_path
         if paper is None: self.status.set('Choose a PDF first.'); return
         def operation():
+            if use_retrieval:
+                from research_retrieval import interpret_pdf_with_retrieval
+                return interpret_pdf_with_retrieval(paper).bound_spec
             from paper_reader import extract_pdf_with_page_count
             from ollama import interpret_structured
             from strategy_spec import bind_strategy_spec
@@ -459,7 +470,7 @@ class ResearchApp:
             if self.paper_path!=paper: raise ValueError('The selected paper changed. Please try again.')
             self.structured_drafts[paper]=bound
             self._show_structured(paper,bound)
-        self._start('Creating an unverified paper interpretation…',operation,done)
+        self._start('Finding source passages and interpreting selected excerpts…' if use_retrieval else 'Creating an unverified paper interpretation…',operation,done)
 
     def _checked_structured(self, paper, bound):
         from paper_reader import extract_pdf_with_page_count
@@ -473,6 +484,8 @@ class ResearchApp:
         from strategy_spec import strategy_spec_warnings, NOTICE
         spec=bound['spec']
         lines=['AI interpretation for: '+str(paper), NOTICE, 'UNVERIFIED: compare every claim and page reference with the original PDF. This is not an executable strategy or backtest.', 'Title: '+str(spec['title'] or 'Not identified')]
+        if bound.get('notice')!=NOTICE:
+            lines.append('Saved generation note (unverified): '+bound['notice'])
         for claim in spec['claims']:
             pages=', '.join(str(page) for page in claim['pages']) or 'not provided'
             lines.append(claim['topic']+' — '+claim['status'].replace('_',' ')+' — physical PDF pages: '+pages+'\n'+claim['statement'])

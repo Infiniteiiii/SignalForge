@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
-MODELS = ('qwen3.5:4b', 'qwen3.5:9b')
+MODELS = ('qwen3.5:4b', 'qwen3.5:9b', 'embeddinggemma:300m')
 URL = 'http://127.0.0.1:11434/api/tags'
 _LOCK = threading.Lock()
 

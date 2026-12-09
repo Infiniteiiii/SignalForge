@@ -18,8 +18,9 @@ See the [implementation plan](docs/research-ai-plan.md) and [progress log](docs/
   Verified 2026-12-08: 136 regression tests and the synthetic desktop workflow.
   See [source evidence](docs/source-evidence.md).
 
-Next: evaluate local embedding and persistent vector-index options (section 2);
-the graph, semantic retrieval, Langfuse and human-adjudicated evaluation remain open.
+Next: connect the existing ingestion, retrieval and interpretation steps with
+explicit workflow state/checkpoints (section 1). Langfuse, semantic claim-support
+review and human-adjudicated evaluation remain open.
 
 ## Acceptance checklist
 
@@ -41,12 +42,17 @@ the graph, semantic retrieval, Langfuse and human-adjudicated evaluation remain 
 - [x] Extract bounded page-aware PDF text and page-local chunks with document,
   extractor-version, physical-page and character-offset provenance. Provide a
   manual quote review and deterministic lexical candidate search.
-- [ ] Generate embeddings and persist a local vector index. Evaluate lightweight
-  local index and embedding choices against the available hardware and Ollama setup.
+- [x] Generate local embeddings and persist a bounded vector index. The first
+  implementation uses `embeddinggemma:300m`, SQLite and exact cosine ranking,
+  with explicit local-only requests, model/source identity and ignored caches.
+  See [local retrieval](docs/local-retrieval.md) for the measured smoke check and limits.
 - [ ] Retrieve passages for hypotheses and rules, preserve source attribution,
   and flag or reject unsupported claims before advancement. Citation/page
   references are evidence pointers, not proof: a person must verify support;
   deterministic checks remain authoritative for supported simulation rules.
+  Initial candidate retrieval and excerpt-based structured interpretation are
+  implemented; semantic support adjudication and automatic rule-evidence binding
+  are still unfinished.
 
 ### 3. Langfuse observability
 
