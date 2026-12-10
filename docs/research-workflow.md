@@ -127,6 +127,9 @@ seconds. Shared Codex configuration and connection/proxy environment were
 unchanged; temporary files were removed. This checks connectivity/recovery,
 not semantic accuracy or a speed guarantee.
 
-The next integration is source-linked strategy proposals and the existing human
-review/backtest handoff. The full mapping/preflight/approval graph, semantic
-support evaluation and Langfuse remain on [TODO](../TODO.md).
+The [guided continuation](research-to-paper.md) now connects research review to
+saved source-bound strategy proposals, final rule/data review, backtesting,
+later-data validation and the existing manual paper-review dialog. These later
+steps reuse existing components and are not additional LangGraph work nodes.
+The full mapping/preflight/approval graph, semantic support evaluation and
+Langfuse remain on [TODO](../TODO.md).

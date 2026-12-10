@@ -129,13 +129,54 @@
   review stayed with OpenAI. Account usage was checked through the read-only tool.
 - See [workflow recovery](research-workflow.md) for scope, reproduction and limits.
 
+## 2026-12-10 - connected reviewed research through manual paper preparation
+
+- Starting checkpoint: `c5f4e3a`. Reused the existing interpretation handoff,
+  constrained proposer, deterministic backtest/analysis, later-data validation
+  and manual paper-pilot dialogs rather than adding competing engines.
+- Added source-bound research review notes/acknowledgments and durable candidate
+  save/reopen under `.cache/strategy-candidates/`. Unknowns remain visible and
+  unsupported candidates can persist descriptively but cannot run a backtest.
+- New historical results retain the original AI proposal separately from final
+  human-edited rules. Reopening verifies the optional reviewed-research/final-rule
+  provenance before existing simulation reproduction; legacy results remain
+  compatible. No hash or human note establishes factual support or approval.
+- Added a contextual Next action: read PDF -> review research/propose -> review
+  rules/data/backtest -> validate on later data -> review existing manual paper
+  pilot. Historical/validation snapshots save automatically to ignored private
+  `.cache/pipeline-results/`; original Save/Open controls remain available.
+- Existing backtest review scrolls, captures Tk inputs before worker execution
+  and retains exact configuration confirmation. Changed/failed opened artifacts
+  clear the guided continuation so a stale passing report is not selected.
+- A real local smoke check exposed an incorrect model refusal of close-versus-
+  constant rules. Clarified the proposal prompt that SMA is optional and fixed
+  numeric comparisons already are supported; did not change engine calculations.
+- Verified **171 regression tests passed** in 10.616 seconds (eight new bridge
+  checks); `pip check` reported no broken requirements. The complete hidden
+  desktop traversal passed through the paper-review dialog with mocked model and
+  broker calls; it was repeated after final small UI selection guards.
+- Real local synthetic check after prompt clarification: PDF -> 12 descriptive
+  claims -> supported proposal -> candidate save/reopen -> three backtest fills
+  -> later validation conditions met -> fake paper connection initially stopped.
+  Zero order calls; no real broker contact. Full run 37.90 seconds. Permissive
+  fixture criteria/data are integration controls, not trading recommendations.
+- Shared Codex configuration and global connection/proxy settings stayed
+  unchanged. Temporary PDFs/data/results were removed. No new dependencies,
+  engine/risk/broker/scheduler or live execution was added.
+- Used independent Project progress reviewer and Workflow state specialist on
+  native OpenAI models. Ollama handled application research/proposal generation;
+  financial decisions, integration and review stayed with OpenAI. Account usage
+  was checked through the read-only usage tool.
+- See [the connected workflow](research-to-paper.md) for use and limitations.
+
 ## Next checkpoint
 
-Extend the saved research workflow into source-linked strategy proposals and
-the existing human review/backtest handoff. Reuse the deterministic components
-and keep approval explicit. Human-adjudicated relevance/support evaluation and
-Langfuse remain planned; do not mark the entire extension complete from these
-initial research stages. Follow the [acceptance checklist](../TODO.md).
+Keep the connected PDF-to-paper route central. Next work should improve paper
+session operation toward an explicitly controlled scheduled paper policy and
+broaden supported rule/data coverage where needed. Preserve the current manual
+pilot and source-linked reviews. Human-adjudicated relevance/support evaluation,
+the remaining graph stages and Langfuse remain planned; the entire extension is
+not complete. Follow the [acceptance checklist](../TODO.md).
 
 ## Resume protocol
 

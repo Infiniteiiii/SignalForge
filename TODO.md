@@ -18,13 +18,22 @@ See the [implementation plan](docs/research-ai-plan.md) and [progress log](docs/
   Verified 2026-12-08: 136 regression tests and the synthetic desktop workflow.
   See [source evidence](docs/source-evidence.md).
 
-Next: extend the saved research workflow into reviewed strategy proposals and
-the existing deterministic backtest handoff. Langfuse, semantic claim-support
-review and human-adjudicated evaluation remain open.
+The guided route now connects reviewed research, durable strategy proposals,
+backtests and validation to the existing manual paper-pilot review. Next work
+should improve paper-session operation and supported rule/data coverage within
+that route. Langfuse, semantic claim-support review and human-adjudicated
+evaluation remain open.
 
 ## Acceptance checklist
 
 ### 1. Controlled LangGraph workflow
+
+- [x] Guided continuation from research review through a saved source-bound
+  proposal, final human-edited rules/backtest, automatic private result/report
+  saves and the existing manual paper-pilot review. Reopening new backtests
+  checks candidate/final-rule provenance; legacy results stay compatible.
+  This continuation reuses existing functions, not additional LangGraph nodes.
+  See [research to paper](docs/research-to-paper.md).
 
 - [x] Initial graph: reuse PDF parsing, local retrieval and structured interpretation
   with strict Pydantic state, local stage checkpoints, bounded explicit resume,

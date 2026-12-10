@@ -45,6 +45,10 @@ The initial research graph now adds pinned LangGraph and Pydantic dependencies.
    source-evidence review, deterministic preflight, and human approval. Define
    transitions through the later review and deterministic stages.
    Nothing invalid, incomplete or unsupported advances automatically.
+   The desktop guided continuation now connects source-bound research review,
+   saved proposals, reviewed backtesting, validation and manual paper review;
+   it reuses existing components outside the initial graph. See
+   [research to paper](research-to-paper.md).
 5. **Optional observability.** Add opt-in Langfuse instrumentation with an
    experiment ID and a documented allowlist of safe metadata. Default to no
    sensitive paper content, credentials or financial account information in

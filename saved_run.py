@@ -61,6 +61,9 @@ def load_run(path):
         paper_path=_source_path(paper['path']); csv_path=_source_path(csv['path'])
         if _sha(paper_path)!=paper['sha256'] or _sha(csv_path)!=csv['sha256']:
             raise ValueError('The paper or historical data has changed since the run.')
+        if 'reviewed_research_candidate' in record or 'backtest_review' in record:
+            from research_bridge import verify_candidate_backtest
+            verify_candidate_backtest(record)
         rules=validate_rules(simulation['rules'])
         fresh=run_backtest(csv_path,rules,starting_cash=assumptions['starting_cash_usd'],
                            fee_bps=assumptions['fee_bps'],slippage_bps=assumptions['slippage_bps'])

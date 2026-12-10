@@ -211,7 +211,9 @@ without omitting material rules in this restricted engine: one asset, long/flat,
 signals after completed daily closes, orders at the next available daily bar open,
 strict above/below conditions, initial flat position, no leverage. Available
 features are closing price and simple moving averages of closing prices. An SMA
-must have an explicit positive integer window. Right-hand comparisons may be a
+is OPTIONAL; close-only rules against fixed numeric thresholds are supported.
+Do not require an SMA or transform a fixed threshold into an SMA. If an SMA is
+actually used, it must have an explicit positive integer window. Right-hand comparisons may be a
 feature id or a nonnegative numeric threshold encoded as decimal text. If any
 detail is missing, ambiguous or unsupported, set supported false, rules null,
 and explain it in missing. Do not force a paper to match.
@@ -223,6 +225,11 @@ For a supported proposal, use this exact rules shape (values only examples):
 Conditions can combine using all or any, and a numeric right side is an object
 {"value":"10.50"}. Only include features actually used. This is unverified
 research, not trading approval; no Python code. Return JSON only.'''
+    system+='''\nA close-only feature is {"id":"price","kind":"close","window":null}.
+A fixed numeric comparison is {"left":"price","operator":"above","right":{"value":"10.50"}}.
+The analogous below comparison can exit to flat. Constant comparisons use the
+same all/any condition containers as feature comparisons. This is supported
+without any moving average; choose actual values only from the paper.'''
     payload={'model':MODEL,'stream':False,'think':False,'format':'json',
              'options':{'num_ctx':CONTEXT,'num_predict':4000},
              'messages':[{'role':'system','content':system},

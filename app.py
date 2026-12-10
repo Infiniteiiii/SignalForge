@@ -2,12 +2,14 @@
 import hashlib
 import json
 from pathlib import Path
+from uuid import uuid4
 import queue
 import threading
 import tkinter as tk
 from datetime import datetime, timezone, timedelta
 from tkinter import filedialog, ttk
 
+ARTIFACT_DIRECTORY=Path(__file__).resolve().parent/'.cache'/'pipeline-results'
 
 def file_sha256(path):
     digest=hashlib.sha256()
@@ -66,9 +68,14 @@ class ResearchApp:
         self.draft_sources={}
         self.proposals={}
         self.proposal_handoffs={}
+        self.reviewed_candidates={}
+        self.candidate_paths={}
         self.backtest_results={}
         self.loaded_run=None
         self.validation_report=None
+        self.pipeline_run_path=None
+        self.validation_report_path=None
+        self.next_step=None
         self.busy=False
         self.messages=queue.Queue()
         self.progress_messages=queue.Queue()
@@ -109,6 +116,7 @@ class ResearchApp:
         result_menu.add_command(label='View backtest',command=self.view_backtest_result)
         result_menu.add_command(label='Save backtest…',command=self.save_backtest_result)
         result_menu.add_command(label='Open saved backtest…',command=self.open_saved_result)
+        result_menu.add_command(label='Open saved strategy proposal…',command=self.open_strategy_candidate)
         validation_menu=tk.Menu(result_menu,tearoff=False)
         validation_menu.add_command(label='Run on later data…',command=self.start_validation)
         validation_menu.add_command(label='View latest report',command=self.view_validation_report)
@@ -140,6 +148,8 @@ class ResearchApp:
         self.preview_button.configure(menu=paper_menu)
         ttk.Label(paper_account,text='Credentials stay in memory and are cleared from these fields after use. Paper orders require a separate explicit pilot confirmation.',wraplength=740).grid(row=2,column=0,columnspan=3,sticky='w',pady=(6,0))
 
+        self.next_button=ttk.Button(panel,text='Choose a PDF to begin',command=self.advance_pipeline,state='disabled')
+        self.next_button.pack(anchor='w',pady=(0,6))
         self.status=tk.StringVar(value='Choose a paper or check your paper account.')
         ttk.Label(panel,textvariable=self.status,wraplength=800).pack(anchor='w',pady=(2,6))
         output=ttk.Frame(panel); output.pack(fill='both',expand=True)
@@ -154,9 +164,29 @@ class ResearchApp:
         self.details.configure(state='normal'); self.details.delete('1.0','end')
         self.details.insert('1.0',text); self.details.configure(state='disabled')
 
+    def _set_next(self,step,*,label=None):
+        labels={'research':'Next: Read paper','proposal':'Next: Review research and propose',
+                'backtest':'Next: Review and backtest','validation':'Next: Validate on later data',
+                'paper':'Next: Review paper trading'}
+        self.next_step=step
+        self.next_button.configure(text=label or labels.get(step,'No next step ready'),
+                                   state='normal' if step is not None and not self.busy else 'disabled')
+
+    def advance_pipeline(self):
+        if self.busy: return
+        if self.next_step=='research': self.interpret_structured(use_retrieval=True)
+        elif self.next_step=='proposal': self.propose_backtest_rules()
+        elif self.next_step=='backtest': self.review_backtest()
+        elif self.next_step=='validation': self.start_validation()
+        elif self.next_step=='paper' and self.validation_report_path is not None:
+            if not isinstance(self.validation_report,dict) or self.validation_report.get('conditions_met') is not True:
+                self._set_next(None,label='Open a passing validation report first'); return
+            self.paper_pilot_dialog(report_path=self.validation_report_path)
+
     def _start(self, label, operation, done, on_error=None, with_progress=False):
         if self.busy: return
         self.busy=True
+        self.next_button.configure(state='disabled')
         token=object(); self.operation_token=token
         for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.structured_button,self.propose_button,self.backtest_button,self.view_result_button,self.check_button,self.preview_button): button.configure(state='disabled')
         self.status.set(label)
@@ -181,6 +211,7 @@ class ResearchApp:
         else:
             self.busy=False
             for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.structured_button,self.propose_button,self.backtest_button,self.view_result_button,self.check_button,self.preview_button): button.configure(state='normal')
+            self.next_button.configure(state='normal' if self.next_step is not None else 'disabled')
             if error is not None:
                 self.status.set('Operation stopped. Please try again.')
                 message=str(error) if isinstance(error,ValueError) else 'The operation could not be completed. Please check the selected paper or connection and try again.'
@@ -201,6 +232,9 @@ class ResearchApp:
         if path.suffix.lower()!='.pdf' or not path.is_file():
             self.status.set('Choose an existing PDF file.'); return
         self.paper_path=path
+        self.loaded_run=None; self.pipeline_run_path=None
+        self.validation_report=None; self.validation_report_path=None
+        self._set_next('research')
         self.paper_label.set(str(path))
         self.status.set('Paper selected. Read it with Ollama to create a draft.')
         self.show_text('Selected: '+str(path)+'\n\nThe file remains where it is. AI interpretation has not run yet.')
@@ -226,7 +260,9 @@ class ResearchApp:
             self.draft_sources[path]=paper_hash
             self.proposals.pop(path,None)
             self.proposal_handoffs.pop(path,None)
+            self.reviewed_candidates.pop(path,None); self.candidate_paths.pop(path,None)
             self.view_draft()
+            self._set_next('proposal')
         self._start('Reading the paper with Ollama…',operation,done)
 
     def view_draft(self):
@@ -490,6 +526,7 @@ class ResearchApp:
             self.workflow_runs.pop(paper,None)
             self.structured_drafts[paper]=bound
             self._show_structured(paper,bound)
+            self._set_next('proposal')
         self._start('Starting the saved research workflow…' if use_retrieval else 'Creating an unverified paper interpretation…',
                     operation,done,on_error=self._workflow_error if use_retrieval else None,with_progress=use_retrieval)
 
@@ -503,6 +540,7 @@ class ResearchApp:
         self.workflow_runs[paper]=result.checkpoint_path
         self.structured_drafts[paper]=result.bound_spec
         self._show_structured(paper,result.bound_spec)
+        self._set_next('proposal')
         self.status.set('Research ready for your review. Progress saved locally; no backtest or order was started.')
 
     def resume_research(self):
@@ -583,6 +621,7 @@ class ResearchApp:
             if self.paper_path!=paper: raise ValueError('The selected PDF changed. Try again.')
             self.structured_drafts[paper]=bound
             self._show_structured(paper,bound)
+            self._set_next('proposal')
         self._start('Checking the saved interpretation and PDF…',operation,done)
 
     def propose_backtest_rules(self):
@@ -610,34 +649,90 @@ class ResearchApp:
                 raise ValueError('The selected paper changed. Create the proposal again.')
             self.proposals[paper]=json.loads(json.dumps(proposal))
             self.proposal_handoffs.pop(paper,None)
+            self.reviewed_candidates.pop(paper,None); self.candidate_paths.pop(paper,None)
             state='Ready for human review' if proposal['supported'] and not proposal['missing'] and isinstance(proposal['rules'],dict) else 'Not ready for backtesting'
             self.status.set(state+': compare the proposed rules with the paper.')
             self.show_text('AI rule proposal — unverified and not executable code.\n\n'+json.dumps(proposal,indent=2,ensure_ascii=False)+'\n\nReview every rule and missing item against the paper. Unsupported or incomplete proposals cannot be run.')
+            self._set_next('backtest' if proposal['supported'] and not proposal['missing'] else None,label=None if proposal['supported'] and not proposal['missing'] else 'Proposal needs unsupported or missing rules resolved')
         self._start('Asking Ollama for a structured rule proposal…',operation,done)
 
     def propose_from_interpretation(self,paper,bound):
+        if self.busy: return
+        dialog=tk.Toplevel(self.window); dialog.title('Review research before proposing rules'); dialog.geometry('800x670')
+        ttk.Label(dialog,text='Compare the interpretation and its unknowns with the PDF. This review allows a strategy proposal; the exact rules, data and assumptions still need a separate backtest review.',wraplength=740).pack(anchor='w',padx=14,pady=10)
+        frame=ttk.Frame(dialog); frame.pack(fill='both',expand=True,padx=14)
+        text=tk.Text(frame,wrap='word',height=12)
+        scroll=ttk.Scrollbar(frame,orient='vertical',command=text.yview); text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y'); text.pack(fill='both',expand=True)
+        text.insert('1.0',json.dumps(bound['spec'],indent=2,ensure_ascii=False)); text.configure(state='disabled')
+        ttk.Button(dialog,text='Compare with source passages',command=self.check_sources).pack(anchor='w',padx=14,pady=5)
+        ttk.Label(dialog,text='Record what you reviewed and how missing information affects the proposed test (at least 40 characters):',wraplength=740).pack(anchor='w',padx=14)
+        notes=tk.Text(dialog,wrap='word',height=4); notes.pack(fill='x',padx=14,pady=5)
+        has_unknowns=any(claim['status']=='unknown' for claim in bound['spec']['claims'])
+        unknowns=tk.BooleanVar(dialog,value=not has_unknowns); confirmed=tk.BooleanVar(dialog,value=False)
+        if has_unknowns: ttk.Checkbutton(dialog,text='I reviewed the unknowns and described their effects in my notes.',variable=unknowns).pack(anchor='w',padx=14)
+        ttk.Checkbutton(dialog,text='I reviewed this interpretation against the paper for creating a proposal.',variable=confirmed).pack(anchor='w',padx=14,pady=5)
+        message=tk.StringVar(dialog,value='Research review is not trading approval.')
+        ttk.Label(dialog,textvariable=message,wraplength=740).pack(anchor='w',padx=14,pady=4)
+        def generate():
+            if self.busy: return
+            if self.paper_path!=paper or self.structured_drafts.get(paper)!=bound:
+                message.set('The selected paper or interpretation changed. Reopen this review.'); return
+            if not confirmed.get() or not unknowns.get() or len(notes.get('1.0','end').strip())<40:
+                message.set('Add your review notes and confirm the research and unknowns review first.'); return
+            review_notes=notes.get('1.0','end').strip()
+            dialog.destroy()
+            self._generate_reviewed_candidate(paper,bound,review_notes)
+        ttk.Button(dialog,text='Create strategy proposal',command=generate).pack(pady=8)
+
+    def _generate_reviewed_candidate(self,paper,bound,review_notes):
         def operation():
-            from interpretation_handoff import prepare_handoff, propose_handoff
+            from research_bridge import review_research,generate_candidate,save_candidate
             checked=self._checked_structured(paper,bound)
-            handoff=prepare_handoff(paper,checked)
-            ensure_local_ai()
-            return propose_handoff(handoff)
-        def done(result):
+            review=review_research(paper,checked,notes=review_notes,confirmed=True,unknowns_reviewed=True)
+            candidate=generate_candidate(review)
+            return candidate,save_candidate(candidate)
+        def done(value):
             if self.paper_path!=paper or self.structured_drafts.get(paper)!=bound:
                 raise ValueError('The selected paper or interpretation changed. Please try again.')
-            proposal=result['proposal']; handoff=result['handoff']
-            self.proposals[paper]=json.loads(json.dumps(proposal))
-            self.proposal_handoffs[paper]=json.loads(json.dumps(result))
-            unknowns=[claim for claim in bound['spec']['claims'] if claim['status']=='unknown']
-            self.status.set('Candidate generated. Review the paper, unknowns and assumptions before backtesting.')
-            self.show_text('Unverified candidate from the structured interpretation. No backtest was run.\n\nUnknowns requiring review:\n'+(json.dumps(unknowns,indent=2,ensure_ascii=False) if unknowns else 'No unknown claims were recorded; other omissions may exist.')+'\n\nCandidate:\n'+json.dumps(proposal,indent=2,ensure_ascii=False)+'\n\n'+result['notice'])
-        self._start('Preparing an unverified candidate from the interpretation…',operation,done)
+            self._accept_candidate(paper,*value)
+        self._start('Creating and saving a proposal from the reviewed research…',operation,done)
+
+    def _accept_candidate(self,paper,candidate,path):
+        result=candidate['proposal_result']; bound=result['handoff']['bound_spec']; proposal=result['proposal']
+        if self.paper_path!=paper: raise ValueError('The selected paper changed.')
+        self.structured_drafts[paper]=bound
+        self.reviewed_candidates[paper]=candidate; self.candidate_paths[paper]=Path(path)
+        self.proposals[paper]=json.loads(json.dumps(proposal)); self.proposal_handoffs[paper]=json.loads(json.dumps(result))
+        ready=proposal['supported'] and not proposal['missing'] and isinstance(proposal['rules'],dict)
+        self._set_next('backtest' if ready else None,label=None if ready else 'Proposal is not ready for backtesting')
+        self.status.set('Proposal saved. Review the exact rules and historical data next.' if ready else 'Proposal saved with blocking issues. No backtest can run.')
+        self.show_text('Saved strategy proposal: '+str(path)+'\n\nResearch review notes:\n'+candidate['review']['notes']+
+                       '\n\nOriginal AI proposal (unverified):\n'+json.dumps(proposal,indent=2,ensure_ascii=False)+
+                       ('\n\n'+describe_rules(json.dumps(proposal['rules'])) if ready else '')+
+                       '\n\n'+result['notice'])
+
+    def open_strategy_candidate(self):
+        if self.busy: return
+        paper=self.paper_path
+        if paper is None: self.status.set('Choose the matching PDF first.'); return
+        from research_bridge import DEFAULT_DIRECTORY
+        name=filedialog.askopenfilename(title='Open saved strategy proposal',initialdir=str(DEFAULT_DIRECTORY),filetypes=[('Strategy proposal','*.json')])
+        if not name: return
+        self.proposals.pop(paper,None); self.proposal_handoffs.pop(paper,None)
+        self.reviewed_candidates.pop(paper,None); self.candidate_paths.pop(paper,None)
+        self._set_next(None,label='Checking the selected proposal…')
+        def operation():
+            from research_bridge import load_candidate
+            return load_candidate(name,paper=paper)
+        self._start('Checking the saved proposal and its source…',operation,lambda candidate:self._accept_candidate(paper,candidate,Path(name)))
 
     def review_backtest(self, _verified=None):
         if self.busy: return
         paper=self.paper_path
         proposal=self.proposals.get(paper)
         handoff=self.proposal_handoffs.get(paper)
+        candidate=self.reviewed_candidates.get(paper)
         interpretation=self.structured_drafts.get(paper) if handoff is not None else None
         if handoff is not None:
             if interpretation is None or handoff.get('handoff',{}).get('bound_spec')!=interpretation or handoff.get('proposal')!=proposal:
@@ -645,6 +740,10 @@ class ResearchApp:
             if _verified is None:
                 def verify():
                     from interpretation_handoff import verify_handoff_proposal
+                    if candidate is not None:
+                        from research_bridge import verify_candidate
+                        if verify_candidate(candidate)['proposal_result']!=handoff:
+                            raise ValueError('The reviewed research and proposal differ. Reopen the saved proposal.')
                     return verify_handoff_proposal(handoff)
                 def resume(checked):
                     if self.paper_path!=paper or self.proposal_handoffs.get(paper)!=checked:
@@ -665,7 +764,12 @@ class ResearchApp:
         if not proposal['supported'] or proposal['missing'] or not isinstance(proposal['rules'],dict):
             self.status.set('The AI reported unsupported or missing rules; this proposal cannot be backtested.')
             self.show_text('This proposal is incomplete or unsupported. Do not treat a backtest as a reproduction of this paper.\n\n'+json.dumps(proposal,indent=2,ensure_ascii=False)); return
-        dialog=tk.Toplevel(self.window); dialog.title('Review historical backtest'); dialog.geometry('820x760')
+        shell=tk.Toplevel(self.window); shell.title('Review historical backtest'); shell.geometry('820x760'); shell.minsize(760,580)
+        canvas=tk.Canvas(shell,highlightthickness=0); scrollbar=ttk.Scrollbar(shell,orient='vertical',command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set); scrollbar.pack(side='right',fill='y'); canvas.pack(side='left',fill='both',expand=True)
+        dialog=ttk.Frame(canvas); item=canvas.create_window((0,0),window=dialog,anchor='nw')
+        dialog.bind('<Configure>',lambda _event:canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda event:canvas.itemconfigure(item,width=event.width))
         ttk.Label(dialog,text='Only daily close/SMA features and explicit above/below long/flat rules are supported. Signals use completed closes; fills use the next available CSV row open, which might not be the next market session.',wraplength=770).pack(anchor='w',padx=14,pady=8)
         ttk.Label(dialog,text='Compare the editable proposal with the paper. If material paper rules are missing, do not run it as a reproduction.',wraplength=770).pack(anchor='w',padx=14)
         if interpretation is not None:
@@ -693,7 +797,7 @@ class ResearchApp:
         data={'path':None,'sha256':None}; data_label=tk.StringVar(value='No daily CSV selected')
         def choose_csv():
             if self.busy: return
-            name=filedialog.askopenfilename(parent=dialog,title='Choose daily OHLCV CSV',filetypes=[('CSV files','*.csv')])
+            name=filedialog.askopenfilename(parent=shell,title='Choose daily OHLCV CSV',filetypes=[('CSV files','*.csv')])
             if not name: return
             path=Path(name)
             if path.suffix.lower()!='.csv' or not path.is_file():
@@ -745,6 +849,7 @@ class ResearchApp:
             if self.busy: return
             try:
                 if (self.paper_path!=paper or self.proposals.get(paper)!=proposal or self.proposal_handoffs.get(paper)!=handoff or
+                    self.reviewed_candidates.get(paper)!=candidate or
                     (handoff is not None and self.structured_drafts.get(paper)!=interpretation) or
                     (handoff is None and (self.drafts.get(paper)!=draft or self.draft_sources.get(paper)!=paper_hash))):
                     raise ValueError('The selected paper or draft changed. Reopen the review.')
@@ -761,6 +866,7 @@ class ResearchApp:
                 dialog_status.set(str(exc)); return
             path=data['path']
             source_hash=data['sha256']
+            reviewed_unknowns=not unknowns or unknowns_confirmed.get()
             controls=[]
             def disable(widget):
                 for child in widget.winfo_children():
@@ -769,6 +875,11 @@ class ResearchApp:
                     disable(child)
             disable(dialog)
             def operation():
+                if candidate is not None:
+                    from research_bridge import run_candidate_backtest
+                    return run_candidate_backtest(candidate,path,rules=rules,notes=explanation,
+                        confirmed=True,unknowns_reviewed=reviewed_unknowns,
+                        expected_csv_sha256=source_hash,starting_cash=initial,fee_bps=fees,slippage_bps=slippage)
                 from backtest import run_backtest
                 if file_sha256(paper)!=paper_hash: raise ValueError('The PDF changed since the AI draft. Read it again.')
                 if handoff is not None:
@@ -782,8 +893,10 @@ class ResearchApp:
                     raise ValueError('The PDF or CSV changed during the backtest. The result was discarded.')
                 return result,analysis
             def done(completed):
+                if candidate is not None:
+                    shell.destroy(); self._accept_backtest_record(paper,completed); return
                 result,analysis=completed
-                dialog.destroy()
+                shell.destroy()
                 self.show_backtest_result(result,paper,path,explanation,paper_hash,source_hash,draft,proposal,initial,fees,slippage,handoff=handoff,interpretation=interpretation,analysis=analysis)
             self._start('Running the historical simulation…',operation,done,on_error=dialog_status.set)
             def restore():
@@ -796,8 +909,8 @@ class ResearchApp:
         ttk.Button(dialog,text='Run reviewed backtest',command=run).pack(pady=8)
         def close():
             if self.busy: dialog_status.set('Wait for the backtest to finish before closing.')
-            else: dialog.destroy()
-        dialog.protocol('WM_DELETE_WINDOW',close)
+            else: shell.destroy()
+        shell.protocol('WM_DELETE_WINDOW',close)
 
     def show_backtest_result(self, result, paper, data, notes, paper_hash, csv_hash, draft, proposal, initial, fees, slippage, *, handoff=None, interpretation=None, analysis=None):
         if result.get('csv_sha256')!=csv_hash:
@@ -817,22 +930,47 @@ class ResearchApp:
             record['interpretation_handoff']=handoff
         # Ensure the snapshot can be saved before presenting it as a complete result.
         snapshot=json.dumps(record,ensure_ascii=False,allow_nan=False)
-        self.backtest_results[paper]=json.loads(snapshot)
+        self._accept_backtest_record(paper,json.loads(snapshot))
+
+    def _accept_backtest_record(self,paper,record):
+        if self.paper_path!=paper: raise ValueError('The selected paper changed during the backtest.')
+        self.backtest_results[paper]=record
+        self.loaded_run=None; self.pipeline_run_path=None
+        self.validation_report=None; self.validation_report_path=None
         self.view_backtest_result()
+        self._set_next(None,label='Saving backtest for the next step…')
+        path=ARTIFACT_DIRECTORY/('backtest-'+uuid4().hex+'.json')
+        def operation():
+            from research_bridge import save_json_new
+            save_json_new(path,record)
+            return path
+        def done(saved):
+            if self.paper_path!=paper or self.backtest_results.get(paper)!=record:
+                raise ValueError('The selected backtest changed. Reopen the saved result.')
+            self.pipeline_run_path=saved
+            self._set_next('validation')
+            self.status.set('Backtest saved locally. Next: review it and validate the fixed rules on separate later data.')
+        self._start('Saving the reviewed backtest for validation…',operation,done)
 
     def open_saved_result(self):
         if self.busy: return
         name=filedialog.askopenfilename(title='Open saved historical result',filetypes=[('JSON files','*.json')])
         if not name: return
         self.loaded_run=None
+        self.pipeline_run_path=None; self.validation_report=None; self.validation_report_path=None
+        self._set_next(None,label='Checking the selected backtest…')
         def operation():
             from saved_run import load_run
             return load_run(name)
         def done(loaded):
             self.loaded_run=loaded
+            self.pipeline_run_path=Path(loaded['run_path'])
+            self.validation_report=None; self.validation_report_path=None
+            self._set_next('validation',label='Next: Validate the opened backtest')
             self.display_backtest_result(loaded['record'])
             self.status.set('Saved result checked against its paper, data and simulation. No orders were placed.')
-            self.show_text('Saved result: '+str(loaded['run_path'])+'\n\n'+loaded['notice']+'\n\nReopening checks PDF and CSV hashes and reproduces the simulated rules. It does not check saved interpretation text, AI proposal or review notes for changes or confirm that they match the paper.\n\n'+self.details.get('1.0','end-1c'))
+            scope=('This result also checks the saved reviewed-research/proposal/final-rule bindings; these hashes do not prove paper fidelity.' if 'reviewed_research_candidate' in loaded['record'] else 'This legacy result does not check saved interpretation text, AI proposal or review notes for changes.')
+            self.show_text('Saved result: '+str(loaded['run_path'])+'\n\n'+loaded['notice']+'\n\nReopening checks PDF/CSV hashes and reproduces the simulation. '+scope+'\n\n'+self.details.get('1.0','end-1c'))
         self._start('Checking and reopening the saved result…',operation,done)
 
     def view_backtest_result(self):
@@ -884,11 +1022,13 @@ class ResearchApp:
         except (OSError,ValueError,TypeError):
             self.status.set('The result could not be fully saved. Check the location and try a new filename.'); return
         self.status.set('Historical research result saved: '+str(path))
+        self.pipeline_run_path=path; self.loaded_run=None
+        self._set_next('validation')
 
     def start_validation(self):
         if self.busy: return
         run=self.loaded_run
-        name=run['run_path'] if run is not None else filedialog.askopenfilename(title='Choose the saved original backtest',filetypes=[('JSON files','*.json')])
+        name=run['run_path'] if run is not None else (str(self.pipeline_run_path) if self.pipeline_run_path is not None else filedialog.askopenfilename(title='Choose the saved original backtest',filetypes=[('JSON files','*.json')]))
         if not name: return
         def operation():
             from saved_run import load_run
@@ -898,6 +1038,8 @@ class ResearchApp:
             return checked
         def done(checked):
             self.loaded_run=checked
+            self.validation_report=None; self.validation_report_path=None
+            self._set_next('validation')
             self.validation_dialog(checked)
         self._start('Checking the original backtest before validation…',operation,done)
 
@@ -990,9 +1132,8 @@ class ResearchApp:
                 if report['later_data']['sha256']!=digest: raise ValueError('The later CSV changed. Select and review it again.')
                 return report
             def done(report):
-                self.validation_report=report
                 shell.destroy()
-                self.view_validation_report()
+                self._accept_validation_report(report)
             def failed(text):
                 choose_button.configure(state='normal'); run_button.configure(state='normal'); same_box.configure(state='normal'); exposure_box.configure(state='readonly')
                 message.set(text)
@@ -1004,13 +1145,35 @@ class ResearchApp:
             else: shell.destroy()
         shell.protocol('WM_DELETE_WINDOW',close)
 
+    def _accept_validation_report(self,report,*,saved_path=None):
+        self.validation_report=report
+        self.validation_report_path=Path(saved_path) if saved_path is not None else None
+        self.view_validation_report()
+        if saved_path is not None:
+            self._set_next('paper' if report['conditions_met'] is True else None,
+                           label=None if report['conditions_met'] is True else 'Validation conditions not met')
+            return
+        self._set_next(None,label='Saving validation report…')
+        path=ARTIFACT_DIRECTORY/('validation-'+uuid4().hex+'.json')
+        def operation():
+            from research_bridge import save_json_new
+            save_json_new(path,report)
+            return path
+        def done(saved):
+            if self.validation_report!=report: raise ValueError('The validation report changed.')
+            self.validation_report_path=saved
+            self._set_next('paper' if report['conditions_met'] is True else None,
+                           label=None if report['conditions_met'] is True else 'Validation conditions not met')
+            self.status.set('Validation saved. Next: review the manual paper pilot and its limits.' if report['conditions_met'] is True else 'Validation saved. Conditions were not met; the guided workflow stops here.')
+        self._start('Saving the report for the paper-trading review…',operation,done)
+
     def view_validation_report(self):
         if self.busy: return
         if self.validation_report is None:
             self.status.set('Run validation or open a saved validation report first.'); return
         from validation import format_validation
         self.show_text(format_validation(self.validation_report))
-        self.status.set('Validation report ready. Save it through Results → Validation → Save latest report. No trading approval was issued.')
+        self.status.set('Validation report ready. Review its conditions; paper trading requires a separate confirmation.')
 
     def save_validation_report(self):
         if self.busy: return
@@ -1026,18 +1189,22 @@ class ResearchApp:
         except (OSError,ValueError,TypeError):
             self.status.set('The report could not be fully saved. Choose a new filename and try again.'); return
         self.status.set('Validation report saved: '+str(name))
+        self.validation_report_path=Path(name)
+        self._set_next('paper' if self.validation_report['conditions_met'] is True else None,
+                       label=None if self.validation_report['conditions_met'] is True else 'Validation conditions not met')
 
     def open_validation_report(self):
         if self.busy: return
         name=filedialog.askopenfilename(title='Open saved validation report',filetypes=[('JSON files','*.json')])
         if not name: return
         self.validation_report=None
+        self.validation_report_path=None
+        self._set_next(None,label='Checking the selected validation report…')
         def operation():
             from validation import load_validation
             return load_validation(name)
         def done(report):
-            self.validation_report=report
-            self.view_validation_report()
+            self._accept_validation_report(report,saved_path=name)
         self._start('Reproducing the saved validation report and its inputs…',operation,done)
 
     def recover_paper_pilot(self):
@@ -1156,9 +1323,9 @@ class ResearchApp:
         shell.protocol('WM_DELETE_WINDOW',close)
         refresh()
 
-    def paper_pilot_dialog(self):
+    def paper_pilot_dialog(self,*,report_path=None):
         if self.busy: return
-        name=filedialog.askopenfilename(title='Choose a saved validation report whose conditions were met',filetypes=[('JSON files','*.json')])
+        name=str(report_path) if report_path is not None else filedialog.askopenfilename(title='Choose a saved validation report whose conditions were met',filetypes=[('JSON files','*.json')])
         if not name: return
         from paper_pilot import NOTICE
         shell=tk.Toplevel(self.window); shell.title('Manual paper pilot'); shell.geometry('800x780')

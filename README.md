@@ -24,13 +24,18 @@ The Windows desktop app can:
 - Use a structured interpretation as context for an Ollama rule proposal,
   carrying unknowns into human review; run supported rules against a
   user-supplied daily OHLCV CSV.
+- Record research review, save/reopen a source-bound strategy proposal, and
+  retain the original AI rules separately from final human-edited backtest rules.
+- Follow one contextual **Next** action from PDF reading through proposal,
+  backtest, later-data validation and the existing manual paper-review dialog.
 - Automatically compare a backtest with buy and hold, show an earlier/later
   breakdown and rerun the same rules with higher illustrative costs.
 - Freeze saved rules and explicit criteria, then evaluate them on a separate,
   strictly later CSV and save a reproducible validation report.
 - Save a historical result and reopen it by checking its input hashes and
-  reproducing the simulation and any stored comparison report. Saved interpretation text, AI proposals and
-  review notes are not checked for changes when reopened.
+  reproducing the simulation and any stored comparison report. New reviewed
+  candidates also check research/proposal/final-rule bindings; legacy results
+  do not check their saved interpretation text, AI proposals or notes.
 - Monitor an existing paper pilot with automatic GET-only account/order refresh,
   local risk stops, durable observations and a private snapshot-report export.
 - Run an explicitly confirmed manual paper limit-order pilot from a reproduced
@@ -59,13 +64,13 @@ The older `paper_orders.py` market-order transport remains unused.
 ## Architecture
 
 ```text
-PDF → text extraction → local Ollama draft and rule proposal
-                              ↓
-                  human review of supported rules
-                              ↓
-                 deterministic historical backtest
-                              ↓
-               saved result and read-only paper preview
+PDF → local interpretation → research review → saved strategy proposal
+                                                ↓
+                           rule/data review → historical backtest
+                                                ↓
+                           saved result → later-data validation
+                                                ↓
+                           explicit manual paper-pilot review
 ```
 
 `app.py` provides the desktop workflow. `paper_reader.py` extracts PDF text;
@@ -86,6 +91,9 @@ client. This route creates descriptive research only; it cannot approve rules,
 run a simulation or submit an order.
 `research_workflow.py` uses LangGraph to route those steps and `research_state.py`
 adds strict Pydantic boundaries and application-owned JSON recovery checkpoints.
+`research_bridge.py` connects reviewed research to the existing constrained
+proposer, retains original versus final rule provenance, and saves local
+candidates/results. It reuses the current deterministic engines and manual pilot.
 
 ## Local setup
 
@@ -106,7 +114,14 @@ Open **Start SignalForge.cmd**, or run:
 .\.venv\Scripts\python.exe app.py
 ```
 
-Choose a text-based PDF, select **Read with Ollama**, then **Propose rules with
+For the guided route, choose a text-based PDF and use **Next: Read paper**.
+The same Next button leads through research review/proposal, reviewed backtest,
+later-data validation and manual paper preparation. Backtests and validation
+reports are saved locally for the next step; no save/open round trip is required.
+See [the complete guided workflow](docs/research-to-paper.md) for required inputs
+and remaining limitations.
+
+The original controls remain available: choose **Read with Ollama**, then **Propose rules with
 Ollama**. Optionally use **Structured interpretation** to create or reopen a
 descriptive record before proposing rules. When present, it is passed as context
 for the proposal and its unknowns are shown during review. Suggested pages and
@@ -383,7 +398,8 @@ Open **Structured interpretation** and leave **Find relevant source passages
 locally before interpreting** selected, then choose **Generate**. This uses the
 installed `embeddinggemma:300m` for search and `qwen3.5:9b` for interpretation.
 Uncheck the option to use the original full-paper interpretation. The plain
-**Read with Ollama** draft and rule-proposal paths are unchanged.
+**Read with Ollama** draft remains available; the reviewed proposal continuation
+is described in [the guided workflow](docs/research-to-paper.md).
 
 The app indexes page-local passages, retrieves candidates for six research topics
 and supplies at most 16 complete passages within a 45 KB context budget. The
@@ -455,9 +471,8 @@ and [measured results](docs/evaluation-results.md) before interpreting scores.
 
 ## Roadmap
 
-1. Connect saved research with source-linked strategy proposals and the existing
-   review/backtest handoff; expand supported strategy/data types without hiding
-   missing assumptions.
+1. Expand supported strategy/data types within the connected guided workflow
+   without hiding missing assumptions.
 2. Strengthen validation beyond the implemented frozen-rule later-data checks:
    data quality, unseen-data provenance and broader independent evaluations.
 3. Extend the manual paper pilot with carefully reviewed session transitions,
