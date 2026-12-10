@@ -18,13 +18,18 @@ See the [implementation plan](docs/research-ai-plan.md) and [progress log](docs/
   Verified 2026-12-08: 136 regression tests and the synthetic desktop workflow.
   See [source evidence](docs/source-evidence.md).
 
-Next: connect the existing ingestion, retrieval and interpretation steps with
-explicit workflow state/checkpoints (section 1). Langfuse, semantic claim-support
+Next: extend the saved research workflow into reviewed strategy proposals and
+the existing deterministic backtest handoff. Langfuse, semantic claim-support
 review and human-adjudicated evaluation remain open.
 
 ## Acceptance checklist
 
 ### 1. Controlled LangGraph workflow
+
+- [x] Initial graph: reuse PDF parsing, local retrieval and structured interpretation
+  with strict Pydantic state, local stage checkpoints, bounded explicit resume,
+  queued progress and an `awaiting_review` stop. This adds no execution authority.
+  See [workflow recovery](docs/research-workflow.md).
 
 - [ ] Inspect and reuse the existing ingestion, interpretation, handoff,
   simulation and tests. Define typed state for ingestion, parsing, retrieval,
@@ -33,7 +38,9 @@ review and human-adjudicated evaluation remain open.
 - [ ] Add explicit conditional transitions, bounded retries, error handling,
   checkpoints and stop conditions. Incomplete or invalid specs must stop before
   simulation; human approval remains distinct from schema or model output.
-- [ ] Add Pydantic boundary validation to the orchestrated workflow while preserving
+  Implemented for the initial research stages; later mapping, evidence/preflight
+  and explicit approval transitions remain.
+- [x] Add Pydantic boundary validation to the initial research workflow while preserving
   existing validators and serialized contracts; current `strategy_spec.py` is
   custom validation, not Pydantic. Avoid unnecessary autonomous agents.
 

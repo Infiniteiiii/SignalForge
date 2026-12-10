@@ -13,12 +13,13 @@ remain unverified. Existing human review, deterministic backtesting and saved
 results are separate from AI interpretation. The project also has a manually
 confirmed paper pilot; this extension adds no broker execution.
 
-The current requirements list PyMuPDF and tzdata. A project-venv module check
+At the original starting checkpoint, requirements listed PyMuPDF and tzdata. A project-venv module check
 found no `langgraph`, `pydantic`, `langfuse`, `chromadb`, `faiss` or
 `sentence_transformers`. No embedding/index integration or semantic retrieval
 pipeline was found at that starting checkpoint. Local embedding retrieval has
 since been added using the standard library and Ollama; see below. Verify the
 environment and project state again when work resumes; installed packages can change.
+The initial research graph now adds pinned LangGraph and Pydantic dependencies.
 
 ## Dependency order
 
@@ -36,11 +37,13 @@ environment and project state again when work resumes; installed packages can ch
    attributed candidates to bounded excerpt interpretation. See the
    [decision, measured smoke check and limits](local-retrieval.md). Retrieval
    quality and semantic claim support remain unproven; candidates stay untrusted.
-4. **Controlled graph.** Integrate LangGraph around explicit typed state and
-   existing validated components. Include ingestion, parsing, retrieval,
+4. **Controlled graph — initial research stages implemented.** LangGraph routes
+   parsing, retrieval and interpretation with strict Pydantic boundaries,
+   application-owned JSON checkpoints, explicit bounded resume and a stop at
+   `awaiting_review`. See [workflow recovery](research-workflow.md). Remaining:
    hypothesis and rule extraction, spec mapping, Pydantic boundary validation preserving existing contracts,
    source-evidence review, deterministic preflight, and human approval. Define
-   bounded retries, conditional transitions, errors, checkpoints and stops.
+   transitions through the later review and deterministic stages.
    Nothing invalid, incomplete or unsupported advances automatically.
 5. **Optional observability.** Add opt-in Langfuse instrumentation with an
    experiment ID and a documented allowlist of safe metadata. Default to no

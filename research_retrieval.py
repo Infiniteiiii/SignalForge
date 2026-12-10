@@ -40,6 +40,18 @@ class RetrievedInterpretation:
     stats: object
 
 
+def render_context(source,passages):
+    """Render current original passages identically for retrieval and resume."""
+    return json.dumps({
+        'context_version':CONTEXT_VERSION,
+        'coverage':'Selected untrusted excerpts; omissions do not establish absence from the paper.',
+        'document_sha256':source.document_sha256,'physical_page_count':source.page_count,
+        'total_source_passages':len(source.chunks),
+        'passages':[{'chunk_id':p.chunk_id,'physical_page':p.page,
+                     'start':p.start,'end':p.end,'text':p.text} for p in passages],
+    },ensure_ascii=False,allow_nan=False,separators=(',',':'))
+
+
 def retrieve_context(source, *, cache_path=None):
     """Search fixed research topics, round-robin candidates and retain exact text.
 
@@ -58,28 +70,30 @@ def retrieve_context(source, *, cache_path=None):
     # Small documents can fit completely, including low-ranked passages.
     if len(source.chunks)<=MAX_PASSAGES: candidates.extend(source.chunks)
     selected=[]; seen=set()
-    def render(items):
-        return json.dumps({
-            'context_version':CONTEXT_VERSION,
-            'coverage':'Selected untrusted excerpts; omissions do not establish absence from the paper.',
-            'document_sha256':source.document_sha256,'physical_page_count':source.page_count,
-            'total_source_passages':len(source.chunks),
-            'passages':[{'chunk_id':p.chunk_id,'physical_page':p.page,
-                         'start':p.start,'end':p.end,'text':p.text} for p in items],
-        },ensure_ascii=False,allow_nan=False,separators=(',',':'))
     for passage in candidates:
         if passage.chunk_id in seen: continue
         seen.add(passage.chunk_id)
         # Only current, exact source chunks may enter context, never cached text.
         if passage not in source.chunks: raise ValueError('Retrieved passage does not match the current PDF.')
         trial=selected+[passage]
-        if len(render(trial).encode('utf-8'))<=MAX_CONTEXT_BYTES:
+        if len(render_context(source,trial).encode('utf-8'))<=MAX_CONTEXT_BYTES:
             selected=trial
         if len(selected)>=MAX_PASSAGES: break
     if not selected: raise ValueError('The selected passages exceed the local context budget.')
     selected.sort(key=lambda p:(p.page,p.start))
-    return RetrievedContext(render(selected),tuple(selected),len(source.chunks),source.page_count,
+    return RetrievedContext(render_context(source,selected),tuple(selected),len(source.chunks),source.page_count,
                             index.model,index.digest,index.cache_hit)
+
+
+def bind_retrieved_spec(source,context,spec):
+    """Reuse the descriptive envelope and partial-context notice, without approval."""
+    from strategy_spec import bind_strategy_spec
+    bound=bind_strategy_spec(spec,source_sha256=source.document_sha256,page_count=source.page_count)
+    bound['notice']+=(' Generated from '+str(len(context.passages))+' selected excerpts out of '+
+        str(context.source_passage_count)+' source passages; included physical pages: '+
+        ', '.join(map(str,context.included_pages))+'. Retrieval can omit material rules. '+
+        'Missing from these excerpts does not mean missing from the paper. Review the full PDF before proposing executable rules.')
+    return bound
 
 
 def interpret_pdf_with_retrieval(path, *, cache_path=None):
@@ -87,7 +101,6 @@ def interpret_pdf_with_retrieval(path, *, cache_path=None):
     from local_retrieval import MODEL as EMBEDDING_MODEL
     from ollama import MODEL, interpret_retrieved_with_stats
     from ollama_service import ensure_ready
-    from strategy_spec import bind_strategy_spec
     path=Path(path)
     source=build_source(path)
     ensure_ready(EMBEDDING_MODEL)
@@ -97,9 +110,5 @@ def interpret_pdf_with_retrieval(path, *, cache_path=None):
     result=interpret_retrieved_with_stats(context.text,page_count=source.page_count,
                                          included_pages=context.included_pages)
     verify_source(source,path)
-    bound=bind_strategy_spec(result.spec,source_sha256=source.document_sha256,page_count=source.page_count)
-    bound['notice']+=(' Generated from '+str(len(context.passages))+' selected excerpts out of '+
-        str(context.source_passage_count)+' source passages; included physical pages: '+
-        ', '.join(map(str,context.included_pages))+'. Retrieval can omit material rules. '+
-        'Missing from these excerpts does not mean missing from the paper. Review the full PDF before proposing executable rules.')
+    bound=bind_retrieved_spec(source,context,result.spec)
     return RetrievedInterpretation(bound,context,result.stats)

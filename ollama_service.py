@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,7 +21,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _models():
+def _model_records():
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     try:
         with opener.open(URL, timeout=2) as response:
@@ -30,16 +31,31 @@ def _models():
         body = json.loads(raw)
         if not isinstance(body, dict) or not isinstance(body.get('models'), list):
             raise ValueError('The local Ollama model list was invalid.')
-        names = []
         for model in body['models']:
             if not isinstance(model, dict) or not isinstance(model.get('name'), str):
                 raise ValueError('The local Ollama model list was invalid.')
-            names.append(model['name'])
-        return names
+        return body['models']
     except urllib.error.HTTPError:
         raise ValueError('The local Ollama service rejected the readiness check.') from None
     except (json.JSONDecodeError, UnicodeDecodeError):
         raise ValueError('The local Ollama service returned an invalid readiness response.') from None
+
+
+def _models():
+    return [model['name'] for model in _model_records()]
+
+
+def model_digest(model):
+    """Read an installed local model identity without changing any settings."""
+    if model not in MODELS: raise ValueError('Choose a supported local model.')
+    try:
+        matches=[item for item in _model_records() if item['name']==model]
+        digest=matches[0].get('digest') if len(matches)==1 else None
+        if not isinstance(digest,str) or not re.fullmatch(r'[0-9a-f]{64}',digest):
+            raise ValueError('The installed local model identity is unavailable. Check Ollama and retry.')
+        return digest
+    except (urllib.error.URLError,OSError,TimeoutError):
+        raise ValueError('Could not read the local model identity. Start Ollama and retry.') from None
 
 
 def _executable():

@@ -91,14 +91,51 @@
   use in the smoke check. Architecture/integration/review stayed with OpenAI.
 - See [local retrieval](local-retrieval.md) for design, reproduction and limits.
 
+## 2026-12-10 - completed initial resumable research workflow
+
+- Starting checkpoint: `4d40c67`. Added an actual LangGraph-controlled sequence
+  around the existing physical-page parser, local retrieval and structured
+  interpretation, ending at `awaiting_review`. No simulation, broker, risk or
+  strategy-approval action was added to the graph.
+- Added strict Pydantic source/selection/claim/workflow boundaries while reusing
+  the existing descriptive validators and envelope. Pinned `langgraph==1.3.1`
+  and `pydantic==2.14.4`; this milestone introduces those dependencies.
+- Application-owned bounded JSON checkpoints use atomic saves, expected-file
+  hashes and per-workflow OS locks. Stage attempts persist before work; manual
+  resume reuses completed stages, with three attempts per stage and no automatic
+  retries. An unfinished external request can run again after a crash.
+- Resume rechecks PDF/extractor/research code/prompt/package identity, restores
+  selected passages from the current source, and pins embedding/generation
+  model digests before more model work. Completed research opens without model
+  calls, and remains an unverified description rather than approval.
+- Added **Resume workflow** inside Structured interpretation and queued stage
+  progress on the main window; stale-operation messages are ignored. Preserved
+  the full-paper path and existing downstream proposal/backtest/paper behavior.
+- Verified: **163 regression tests passed** in 23.252 seconds (14 new focused
+  state/graph checks). `pip check` reported no broken requirements. Desktop
+  startup, controls, worker progress, resume handoff and stale events passed.
+- Live two-page fictional-PDF check: a controlled first interpretation failure
+  persisted its position; resume reused retrieval and reached review with ten
+  descriptive claims from one real `qwen3.5:9b` call. Attempts: parse 1,
+  retrieve 1, interpret 2. Completed research reopened with readiness calls
+  blocked. Full elapsed time: 61.07 seconds. This is recovery/connectivity
+  evidence, not a semantic-accuracy or speed guarantee.
+- Shared Codex configuration and connection/proxy environment stayed unchanged.
+  LangSmith tracing is explicitly disabled in each graph invocation without
+  changing global settings. Temporary PDFs/cache/checkpoints were removed.
+- Used independent Project progress reviewer and Workflow state agents on
+  native OpenAI models. Local Ollama supplied a small non-sensitive help-text
+  draft for independent review; architecture, persistence, integration and final
+  review stayed with OpenAI. Account usage was checked through the read-only tool.
+- See [workflow recovery](research-workflow.md) for scope, reproduction and limits.
+
 ## Next checkpoint
 
-Connect ingestion, retrieval and interpretation through explicit workflow
-state/checkpoints, reusing the implemented components. Design human-adjudicated
-relevance/support labels before reporting semantic quality. Keep unsupported
-research descriptive and stop unsupported executable promotion. Continue through
-the [acceptance checklist](../TODO.md); do not mark the entire extension complete
-from these foundation milestones.
+Extend the saved research workflow into source-linked strategy proposals and
+the existing human review/backtest handoff. Reuse the deterministic components
+and keep approval explicit. Human-adjudicated relevance/support evaluation and
+Langfuse remain planned; do not mark the entire extension complete from these
+initial research stages. Follow the [acceptance checklist](../TODO.md).
 
 ## Resume protocol
 

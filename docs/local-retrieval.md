@@ -114,7 +114,8 @@ and connection/proxy environment settings were unchanged. This single topical
 example establishes connectivity and workflow completion, not semantic accuracy,
 paper fidelity, speed guarantees or an improvement over the original baseline.
 
-The next feature is controlled workflow state/checkpoints around the existing
-ingestion, retrieval and interpretation components. LangGraph, Langfuse,
-human-adjudicated retrieval labels and semantic rule-evidence verification remain
-tracked in [TODO](../TODO.md).
+The initial [controlled research workflow](research-workflow.md) now wraps
+parsing, retrieval and interpretation with LangGraph routing and local stage
+recovery. Later mapping/preflight/approval stages, Langfuse, human-adjudicated
+retrieval labels and semantic rule-evidence verification remain tracked in
+[TODO](../TODO.md).

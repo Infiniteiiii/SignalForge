@@ -19,6 +19,8 @@ The Windows desktop app can:
 - Retrieve source passages by meaning using a local embedding model and an
   ignored persistent vector cache; interpret bounded, attributed excerpts with
   an explicit partial-document warning.
+- Save research-stage progress and resume unfinished work after an interruption;
+  completed interpretations reopen without another model call and stop for review.
 - Use a structured interpretation as context for an Ollama rule proposal,
   carrying unknowns into human review; run supported rules against a
   user-supplied daily OHLCV CSV.
@@ -82,6 +84,8 @@ passages, `local_retrieval.py` for local embeddings/index/search, and
 `research_retrieval.py` to select attributed excerpts for the existing Ollama
 client. This route creates descriptive research only; it cannot approve rules,
 run a simulation or submit an order.
+`research_workflow.py` uses LangGraph to route those steps and `research_state.py`
+adds strict Pydantic boundaries and application-owned JSON recovery checkpoints.
 
 ## Local setup
 
@@ -397,10 +401,32 @@ derived data. Models are never downloaded automatically; missing models or
 service failures produce an error, with no cloud fallback or Codex changes.
 See [retrieval design, limits and reproduction](docs/local-retrieval.md).
 
+## Saved research workflow
+
+The default **Structured interpretation → Generate** route now runs a controlled
+sequence: physical-page parsing → local source retrieval → structured
+interpretation/schema checks → **ready for your review**. The status line shows
+the active step. It does not run a backtest, approve a strategy or place an order.
+
+Each stage saves local progress. After a failure, use **Resume workflow** in the
+same dialog. After restarting SignalForge, choose the original PDF first, then
+Resume and choose its workflow JSON from `.cache/research-workflows/`. Completed
+stages are reused; an interrupted model request restarts that unfinished step.
+Reopening completed research rechecks its source and uses no model calls.
+There are no automatic retries; each stage allows three attempts per workflow.
+After that, **Generate** starts a new run while preserving the old one.
+
+Changed PDFs, extraction settings, software/prompt versions or model identities
+can require a new run. Private checkpoints contain interpretation text and source
+identifiers, so keep `.cache/` outside version control. They are recovery records,
+not approvals or proof that the AI interpreted the paper correctly. The original
+full-paper option remains available by unchecking retrieval. See
+[workflow recovery and limits](docs/research-workflow.md).
+
 ## Research AI extension and evaluation
 
 Local embedding retrieval is now available as a bounded first implementation.
-The remaining LangGraph workflow, Langfuse and broader
+The remaining strategy-mapping/review workflow, Langfuse and broader
 LLM evaluation work is tracked in [TODO.md](TODO.md), with the
 [complete request](docs/research-ai-extension-request.md),
 [implementation plan](docs/research-ai-plan.md) and
@@ -412,8 +438,10 @@ expected-page reference hits, probe flags, latency, actual available token
 counts and failures. These are software/lexical probes, **not semantic accuracy,
 factual source verification or trading approval**. Page-aware source passages and exact-location review are also implemented.
 Local embedding retrieval now has a separate [bounded implementation](docs/local-retrieval.md).
-LangGraph, Langfuse and Pydantic integration remain planned; no new Python
-packages were added for these foundation milestones.
+An initial LangGraph research workflow with Pydantic boundaries is implemented.
+Its later strategy-mapping/preflight/approval stages and Langfuse remain planned.
+LangGraph and Pydantic are now pinned Python dependencies; the existing finance
+validators and serialized strategy contracts remain authoritative.
 
 ```powershell
 .\.venv\Scripts\python.exe -m evaluation.run --fixtures
@@ -427,7 +455,8 @@ and [measured results](docs/evaluation-results.md) before interpreting scores.
 
 ## Roadmap
 
-1. Expand paper extraction and supported strategy/data types without hiding
+1. Connect saved research with source-linked strategy proposals and the existing
+   review/backtest handoff; expand supported strategy/data types without hiding
    missing assumptions.
 2. Strengthen validation beyond the implemented frozen-rule later-data checks:
    data quality, unseen-data provenance and broader independent evaluations.
@@ -439,5 +468,6 @@ and [measured results](docs/evaluation-results.md) before interpreting scores.
 The committed tests cover the local development helper, structured research
 descriptions, interpretation handoff, comparison reports, report reopening and frozen-rule later-data validation, local service readiness, and the manual
 paper pilot and session monitor using fake broker responses, plus source
-passage provenance and user-review save/reopen checks. Other components do not yet have a comprehensive test suite. Do not commit private papers,
+passage provenance, user-review save/reopen and research-stage recovery checks.
+Other components do not yet have a comprehensive test suite. Do not commit private papers,
 data or credentials.

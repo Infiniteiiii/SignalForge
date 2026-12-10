@@ -61,6 +61,7 @@ class ResearchApp:
         self.paper_path=None
         self.drafts={}
         self.structured_drafts={}
+        self.workflow_runs={}
         self.evidence_reviews={}
         self.draft_sources={}
         self.proposals={}
@@ -70,6 +71,8 @@ class ResearchApp:
         self.validation_report=None
         self.busy=False
         self.messages=queue.Queue()
+        self.progress_messages=queue.Queue()
+        self.operation_token=None
         window.title('SignalForge — AI-Assisted Quant Research Platform')
         window.geometry('860x720')
         window.minsize(680,580)
@@ -151,17 +154,28 @@ class ResearchApp:
         self.details.configure(state='normal'); self.details.delete('1.0','end')
         self.details.insert('1.0',text); self.details.configure(state='disabled')
 
-    def _start(self, label, operation, done, on_error=None):
+    def _start(self, label, operation, done, on_error=None, with_progress=False):
         if self.busy: return
         self.busy=True
+        token=object(); self.operation_token=token
         for button in (self.add_button,self.read_button,self.view_button,self.save_button,self.structured_button,self.propose_button,self.backtest_button,self.view_result_button,self.check_button,self.preview_button): button.configure(state='disabled')
         self.status.set(label)
+        def report(event):
+            self.progress_messages.put((token,event))
         def worker():
-            try: self.messages.put((done,operation(),None,on_error))
+            try: self.messages.put((done,operation(report) if with_progress else operation(),None,on_error))
             except Exception as exc: self.messages.put((done,None,exc,on_error))
         threading.Thread(target=worker,daemon=True).start()
 
     def poll(self):
+        while True:
+            try: token,event=self.progress_messages.get_nowait()
+            except queue.Empty: break
+            if token is not self.operation_token or not self.busy: continue
+            from research_workflow import WorkflowProgress
+            if isinstance(event,WorkflowProgress) and event.paper==self.paper_path:
+                self.workflow_runs[event.paper]=event.checkpoint_path
+                self.status.set(event.label)
         try: done,result,error,on_error=self.messages.get_nowait()
         except queue.Empty: pass
         else:
@@ -244,7 +258,7 @@ class ResearchApp:
 
     def structured_dialog(self):
         if self.busy: return
-        dialog=tk.Toplevel(self.window); dialog.title('Structured interpretation'); dialog.geometry('560x270'); dialog.minsize(530,250)
+        dialog=tk.Toplevel(self.window); dialog.title('Structured interpretation'); dialog.geometry('560x320'); dialog.minsize(530,300)
         ttk.Label(dialog,text='Create or reopen a structured interpretation of the selected PDF. Claims and page references need your review. This does not run a backtest.',wraplength=480).pack(anchor='w',padx=14,pady=12)
         use_retrieval=tk.BooleanVar(dialog,value=True)
         ttk.Checkbutton(dialog,text='Find relevant source passages locally before interpreting',variable=use_retrieval).pack(anchor='w',padx=14)
@@ -255,9 +269,11 @@ class ResearchApp:
             dialog.destroy()
             self.interpret_structured(use_retrieval=selected)
         ttk.Button(row,text='Generate',command=generate).pack(side='left',padx=(0,8))
+        ttk.Button(row,text='Resume workflow',command=lambda:(dialog.destroy(),self.resume_research())).pack(side='left',padx=(0,8))
+        saved_row=ttk.Frame(dialog); saved_row.pack(anchor='w',padx=14,pady=4)
         for label,action in (('View',self.view_structured),('Save',self.save_structured),('Open',self.open_structured),('Check sources',self.check_sources)):
-            ttk.Button(row,text=label,command=lambda fn=action:(dialog.destroy(),fn())).pack(side='left',padx=(0,8))
-        ttk.Label(dialog,text='Results appear in the main window. To reopen a saved interpretation, select its matching PDF first.',wraplength=480).pack(anchor='w',padx=14,pady=12)
+            ttk.Button(saved_row,text=label,command=lambda fn=action:(dialog.destroy(),fn())).pack(side='left',padx=(0,8))
+        ttk.Label(dialog,text='Resume continues the last run for this PDF, or opens its saved workflow after restarting the app. Results appear in the main window.',wraplength=480).pack(anchor='w',padx=14,pady=12)
 
     def check_sources(self):
         if self.busy: return
@@ -453,10 +469,10 @@ class ResearchApp:
         if self.busy: return
         paper=self.paper_path
         if paper is None: self.status.set('Choose a PDF first.'); return
-        def operation():
+        def operation(report=None):
             if use_retrieval:
-                from research_retrieval import interpret_pdf_with_retrieval
-                return interpret_pdf_with_retrieval(paper).bound_spec
+                from research_workflow import start_research
+                return start_research(paper,progress=report)
             from paper_reader import extract_pdf_with_page_count
             from ollama import interpret_structured
             from strategy_spec import bind_strategy_spec
@@ -466,11 +482,44 @@ class ResearchApp:
             spec=interpret_structured(text,page_count=pages)
             if file_sha256(paper)!=before: raise ValueError('The PDF changed while it was being interpreted. Please try again.')
             return bind_strategy_spec(spec,source_sha256=before,page_count=pages)
-        def done(bound):
+        def done(result):
             if self.paper_path!=paper: raise ValueError('The selected paper changed. Please try again.')
+            if use_retrieval:
+                self._show_workflow(paper,result); return
+            bound=result
+            self.workflow_runs.pop(paper,None)
             self.structured_drafts[paper]=bound
             self._show_structured(paper,bound)
-        self._start('Finding source passages and interpreting selected excerpts…' if use_retrieval else 'Creating an unverified paper interpretation…',operation,done)
+        self._start('Starting the saved research workflow…' if use_retrieval else 'Creating an unverified paper interpretation…',
+                    operation,done,on_error=self._workflow_error if use_retrieval else None,with_progress=use_retrieval)
+
+    def _workflow_error(self,message):
+        self.status.set('Research paused. Follow the next action shown below.')
+        self.show_text(message)
+
+    def _show_workflow(self,paper,result):
+        if self.paper_path!=paper or result.status!='awaiting_review':
+            raise ValueError('The research result does not match the current review step.')
+        self.workflow_runs[paper]=result.checkpoint_path
+        self.structured_drafts[paper]=result.bound_spec
+        self._show_structured(paper,result.bound_spec)
+        self.status.set('Research ready for your review. Progress saved locally; no backtest or order was started.')
+
+    def resume_research(self):
+        if self.busy: return
+        paper=self.paper_path
+        if paper is None: self.status.set('Choose the matching PDF first.'); return
+        path=self.workflow_runs.get(paper)
+        if path is None or not path.is_file():
+            from research_workflow import DEFAULT_DIRECTORY
+            name=filedialog.askopenfilename(title='Resume saved research workflow',initialdir=str(DEFAULT_DIRECTORY),filetypes=[('Research workflow','*.json')])
+            if not name: return
+            path=Path(name)
+        def operation(report):
+            from research_workflow import resume_research
+            return resume_research(paper,path,progress=report)
+        self._start('Checking and resuming saved research…',operation,
+                    lambda result:self._show_workflow(paper,result),on_error=self._workflow_error,with_progress=True)
 
     def _checked_structured(self, paper, bound):
         from paper_reader import extract_pdf_with_page_count
