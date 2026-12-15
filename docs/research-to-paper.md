@@ -1,7 +1,7 @@
 # Guided PDF-to-paper workflow
 
 The desktop app now connects the existing research, proposal, backtest,
-validation and manual paper-pilot tools through one contextual **Next** button.
+validation and paper-session tools through one contextual **Next** button.
 It handles the engine's current daily long/flat close/SMA and fixed-threshold
 rules. It does not implement arbitrary strategies from arbitrary papers.
 
@@ -28,22 +28,27 @@ rules. It does not implement arbitrary strategies from arbitrary papers.
    fixed-rule validation runs without a parameter search. The report is saved
    automatically. Failed conditions stop the guided route; passing conditions
    are not profitability proof or trading approval.
-5. **Next: Review paper trading.** This opens the existing manual paper-pilot
-   dialog with that saved validation report already selected. Enter paper
-   credentials, acknowledge the instrument/data/dedicated-account requirements,
-   set limits and connect. Connect starts stopped; Start enables intents. Every
-   concrete order still requires preparation and a separate explicit confirmation.
-   No order is placed by Next, research, backtesting or validation.
+5. **Next: Review paper trading.** The paper-session dialog opens with the saved
+   validation report selected. Enter paper credentials, acknowledge the
+   instrument/data/dedicated-account requirements, set limits and connect.
+   Connect starts stopped. Choose manual order review, or set the automatic
+   session size, spread cap, duration, cadence and order cap; explicitly approve
+   the displayed policy. Automatic checks may then submit paper limit orders
+   without per-order confirmation. Stop and expiry prevent new intents; existing
+   orders/holdings remain. See [automatic paper sessions](automatic-paper.md).
+   No order is placed by Next, research, backtesting, validation or Connect.
 
 Required inputs are a readable PDF, matching historical daily OHLCV CSV, separate
-later data, explicit review/assumptions and, only at the manual paper stage,
+later data, explicit review/assumptions and, only at the paper stage,
 Alpaca paper credentials and limits. The app does not infer a verified symbol
 from CSV data. Keep original research/data sources available when reopening.
 
 The original controls remain available. The Next button routes to existing
-dialogs; it does not replace their checks. Scheduled paper automation and live
-execution remain unimplemented. Broker clients, canonical account journal,
-limits, reconciliation and kill/stop behavior are unchanged by this feature.
+dialogs; it does not replace their checks. Automatic paper execution is bounded
+to one approved app-open session, without restart or retries. Live execution
+remains unimplemented. The existing broker client, canonical journal and frozen
+risk limits remain authoritative; the execution lock also excludes concurrent
+manual submissions and automatic runners on the same local account.
 
 ## Saved handoff and provenance
 
@@ -66,8 +71,9 @@ checks those bindings and reproduces the existing simulation/comparisons before
 validation. Legacy results without these optional provenance fields retain their
 original reproduction behavior and do not gain new AI-fidelity guarantees.
 
-The wrappers do not change signal calculations, modeled fills, costs, validation
-criteria or broker logic. Source/proposal hashes and review records detect
+The research wrappers do not change signal calculations, modeled fills, costs
+or validation criteria. Paper automation reuses the same deterministic controls
+with explicit policy authorization instead of per-order manual confirmation. Source/proposal hashes and review records detect
 accidental edits, not authenticity, factual support or an immutable audit history.
 The underlying simulation/data limitations still apply.
 

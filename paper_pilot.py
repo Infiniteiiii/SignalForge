@@ -1,4 +1,4 @@
-"""Manually confirmed, one-decision paper pilot; no scheduler or live endpoint."""
+"""Shared deterministic paper controls and manually confirmed order entry."""
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
@@ -9,13 +9,15 @@ import time
 import uuid
 
 import paper_journal
+from paper_execution import ExecutionLock
 import saved_run
 from paper_preview import latest_signal
 from validation import load_validation
 
 _STATE_ROOT = Path(os.environ.get('LOCALAPPDATA', str(Path.home() / 'AppData' / 'Local'))) / 'SignalForge' / 'paper'
 NOTICE = (
-    'Manual paper pilot, with day limit orders and no scheduler. This execution '
+    'Paper day limit orders. Manual orders need individual confirmation; automatic '
+    'sessions require separate bounded policy approval. This execution '
     'convention differs from a historical next-open fill. IEX is not a consolidated '
     'quote; limit orders may remain unfilled. Account requests are not atomic: use '
     'a dedicated paper account and do not trade it elsewhere during this pilot. '
@@ -141,6 +143,12 @@ def connect(report_path, broker, limits):
 
 
 def start(session, broker):
+    with ExecutionLock(_journal_path(session['account_id'])):
+        return _start(session, broker)
+
+
+def _start(session, broker):
+    """Caller must own the account execution lock; never submits an order."""
     report, digest = _report(session['validation_path'], session['validation_sha256'])
     inputs = _inputs(report, session['validation_path'], digest)
     journal = _journal(session)
@@ -188,17 +196,12 @@ def _risk(session, journal_state, snapshot):
     return position
 
 
-def prepare(session, broker, *, quantity, limit_price):
-    """Refresh the fixed signal and account, then form an unsubmitted proposal."""
+def _decision(session, broker):
+    """Shared reviewed rules, source checks, signal and account-risk decision."""
     report, digest = _report(session['validation_path'], session['validation_sha256'])
     inputs = _inputs(report, session['validation_path'], digest)
     if report['plan']['symbol'] != session['symbol']:
         raise ValueError('The selected instrument changed.')
-    if type(quantity) is not int or not 1 <= quantity <= 1_000_000:
-        raise ValueError('Enter a positive whole-share quantity.')
-    price = Decimal(paper_journal._decimal(limit_price, 'limit price', positive=True))
-    if price < 1 or price.as_tuple().exponent < -2:
-        raise ValueError('This pilot supports limit prices of at least $1 with at most two decimals.')
     rules = report['plan']['rules']
     window = max(feature['window'] or 1 for feature in rules['features'])
     start_date = (datetime.now(timezone.utc).date() - timedelta(days=min(729, max(60, (window + 20) * 2)))).isoformat()
@@ -217,6 +220,21 @@ def prepare(session, broker, *, quantity, limit_price):
     snapshot = _snapshot(broker, session['symbol'])
     position = _risk(session, state, snapshot)
     side = 'buy' if signal['target'] == 'long' and position == 0 else ('sell' if signal['target'] == 'flat' and position else 'none')
+    _check_inputs(inputs)
+    return {'inputs':inputs, 'signal':signal, 'state':state, 'snapshot':snapshot,
+            'position':position, 'side':side}
+
+
+def prepare(session, broker, *, quantity, limit_price):
+    """Refresh the fixed signal and account, then form an unsubmitted proposal."""
+    if type(quantity) is not int or not 1 <= quantity <= 1_000_000:
+        raise ValueError('Enter a positive whole-share quantity.')
+    price = Decimal(paper_journal._decimal(limit_price, 'limit price', positive=True))
+    if price < 1 or price.as_tuple().exponent < -2:
+        raise ValueError('This pilot supports limit prices of at least $1 with at most two decimals.')
+    decision = _decision(session, broker)
+    inputs, signal, state, snapshot, position, side = (decision[key] for key in
+        ('inputs', 'signal', 'state', 'snapshot', 'position', 'side'))
     if side == 'none':
         raise ValueError('The fixed target requires no new order for this account position.')
     if side == 'sell' and quantity != position:
@@ -242,6 +260,16 @@ def dispatch(prepared, broker, *, confirmed):
     """After explicit user confirmation, persist one intent then attempt one POST."""
     if confirmed is not True:
         raise ValueError('Explicitly confirm the displayed concrete paper limit order.')
+    with ExecutionLock(_journal_path(prepared['session']['account_id'])):
+        return _dispatch(prepared, broker)
+
+
+def _dispatch(prepared, broker, *, authorize=None):
+    """Shared one-shot submission. Caller holds the execution lock.
+
+    Automated callers supply a frozen-session authorization check, not a fake
+    per-order user confirmation. It runs before claim and again before POST.
+    """
     prepared = json.loads(json.dumps(prepared, allow_nan=False))
     stamp = datetime.fromisoformat(prepared['prepared_at_utc'])
     if stamp.tzinfo is None or not 0 <= (datetime.now(timezone.utc) - stamp).total_seconds() <= 60:
@@ -255,6 +283,8 @@ def dispatch(prepared, broker, *, confirmed):
     _check_inputs(fresh['inputs'])
     _fresh(fresh['clock_timestamp']); _fresh(fresh['quote']['timestamp'])
     journal = _journal(session)
+    if authorize is not None:
+        authorize(fresh, claimed=False)
     intent = journal.claim_intent(**order)
     # From this commit onward the intent is in flight. Stop cannot revoke a POST.
     try:
@@ -262,6 +292,8 @@ def dispatch(prepared, broker, *, confirmed):
         _fresh(fresh['clock_timestamp']); _fresh(fresh['quote']['timestamp'])
         if time.monotonic() - fresh['snapshot_started_monotonic'] > 10:
             raise ValueError('The account snapshot expired while locking the intent.')
+        if authorize is not None:
+            authorize(fresh, claimed=True)
     except (OSError, ValueError):
         journal.stop()
         return {'client_order_id':intent['client_id'], 'outcome':'not_submitted', 'broker_status':None,

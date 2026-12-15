@@ -19,10 +19,21 @@ See the [implementation plan](docs/research-ai-plan.md) and [progress log](docs/
   See [source evidence](docs/source-evidence.md).
 
 The guided route now connects reviewed research, durable strategy proposals,
-backtests and validation to the existing manual paper-pilot review. Next work
-should improve paper-session operation and supported rule/data coverage within
-that route. Langfuse, semantic claim-support review and human-adjudicated
+backtests and validation to paper-session review. Bounded app-open automatic
+paper execution is now implemented; the next operational step is a supervised
+paper-account run and inspection of actual order/fill behavior. Broader
+supported rule/data coverage remains planned within that route. Langfuse, semantic claim-support review and human-adjudicated
 evaluation remain open.
+
+## Paper execution milestone
+
+- [x] Explicit bounded automatic paper-session approval, app-open scheduling,
+  shared risk/dispatch/reconciliation checks, order/time/spread limits, account
+  exclusion, Stop and no automatic restart. See [automatic paper](docs/automatic-paper.md).
+- [ ] Supervised real paper-account session and inspection of actual fills;
+  current development verification uses a fake broker and submits no real orders.
+- [ ] Background/unattended service operation, automatic cancellation/flattening
+  and safe transitions between account strategies/baselines remain unimplemented.
 
 ## Acceptance checklist
 

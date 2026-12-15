@@ -27,7 +27,7 @@ The Windows desktop app can:
 - Record research review, save/reopen a source-bound strategy proposal, and
   retain the original AI rules separately from final human-edited backtest rules.
 - Follow one contextual **Next** action from PDF reading through proposal,
-  backtest, later-data validation and the existing manual paper-review dialog.
+  backtest, later-data validation and paper-session review.
 - Automatically compare a backtest with buy and hold, show an earlier/later
   breakdown and rerun the same rules with higher illustrative costs.
 - Freeze saved rules and explicit criteria, then evaluate them on a separate,
@@ -38,6 +38,8 @@ The Windows desktop app can:
   do not check their saved interpretation text, AI proposals or notes.
 - Monitor an existing paper pilot with automatic GET-only account/order refresh,
   local risk stops, durable observations and a private snapshot-report export.
+- Run an explicitly approved, bounded automatic paper session while the app is
+  open, with fixed entry size, spread/order/time limits, reconciliation and Stop.
 - Run an explicitly confirmed manual paper limit-order pilot from a reproduced
   validation report, with fixed limits, persistent order tracking and reconciliation.
 - Check an Alpaca paper account and display a **read-only** preview using
@@ -55,10 +57,15 @@ symbol and starting-equity baseline are user assertions; the most recent close
 is not a live executable quote. IEX is a single-exchange feed, not a consolidated
 view, and may differ from the backtest data.
 
-**Scheduled paper automation and live trading are not implemented.** The manual
-pilot submits only after a concrete order is prepared and separately confirmed.
+**Bounded app-open paper automation is implemented; live trading is not.**
+Automatic orders require a separately reviewed session policy and explicit
+approval; reopening never resumes orders. The manual pilot remains available
+and submits only after a concrete order is prepared and separately confirmed.
 `paper_broker.py`, `paper_journal.py` and `paper_pilot.py` implement this limited
-pilot; `paper_monitor.py` and `monitor_store.py` add observations and reports.
+pilot; `paper_automation.py` schedules no threads itself but supplies the bounded
+session controller, and `paper_execution.py` excludes competing local runners
+and manual submissions. `paper_monitor.py` and `monitor_store.py` add observations
+and reports. See [automatic paper sessions](docs/automatic-paper.md).
 The older `paper_orders.py` market-order transport remains unused.
 
 ## Architecture
@@ -70,7 +77,7 @@ PDF → local interpretation → research review → saved strategy proposal
                                                 ↓
                            saved result → later-data validation
                                                 ↓
-                           explicit manual paper-pilot review
+                           explicit paper-session review → manual or bounded automatic paper orders
 ```
 
 `app.py` provides the desktop workflow. `paper_reader.py` extracts PDF text;
@@ -93,7 +100,9 @@ run a simulation or submit an order.
 adds strict Pydantic boundaries and application-owned JSON recovery checkpoints.
 `research_bridge.py` connects reviewed research to the existing constrained
 proposer, retains original versus final rule provenance, and saves local
-candidates/results. It reuses the current deterministic engines and manual pilot.
+candidates/results. It reuses the current deterministic engines and paper pilot.
+Automation reuses the pilot signal, source, account, risk and dispatch checks;
+AI output never receives broker credentials or directly submits orders.
 
 ## Local setup
 
@@ -116,7 +125,7 @@ Open **Start SignalForge.cmd**, or run:
 
 For the guided route, choose a text-based PDF and use **Next: Read paper**.
 The same Next button leads through research review/proposal, reviewed backtest,
-later-data validation and manual paper preparation. Backtests and validation
+later-data validation and paper-session preparation. Backtests and validation
 reports are saved locally for the next step; no save/open round trip is required.
 See [the complete guided workflow](docs/research-to-paper.md) for required inputs
 and remaining limitations.
@@ -202,7 +211,7 @@ manual pilot requires its own explicit approval before a paper-only POST.
 
 ## Manual paper pilot
 
-Choose **Paper tools → Manual paper pilot** and select a saved validation report
+Choose **Paper tools → Paper trading session** and select a saved validation report
 whose stated conditions were met. Enter paper credentials in the main window,
 set all four explicit limits, and confirm the research/data mapping and use of
 a dedicated paper account. Connect creates or resumes the account's stopped
@@ -247,8 +256,9 @@ unavailable. It cannot submit or enable orders. Some ambiguous outcomes require
 manual investigation/support before any safe continuation.
 
 This pilot has offline fake-broker coverage. No real paper submission was made
-as part of implementation verification. There is no scheduler, live endpoint,
-automatic retry, emergency liquidation or multi-strategy execution system.
+as part of implementation verification. The separate automatic mode schedules bounded checks only while the app is
+open. There is no live endpoint, automatic retry, emergency liquidation,
+background service or multi-strategy execution system.
 
 ## Paper-session monitoring
 
@@ -299,8 +309,9 @@ and misses between-sample losses; the report records observation gaps. Cumulativ
 filled quantities/average prices are broker-order snapshots, not a complete
 execution ledger. Editable local files cannot authenticate trading history.
 These reports help inspect a paper test and do not approve unattended or live
-execution. Full strategy attribution and unattended sizing/pricing policy remain
-future work.
+execution. Automatic paper orders require their own bounded policy approval;
+monitoring never grants it. Full strategy attribution and unattended service
+operation remain future work.
 
 ## Local development assistant
 
@@ -475,14 +486,15 @@ and [measured results](docs/evaluation-results.md) before interpreting scores.
    without hiding missing assumptions.
 2. Strengthen validation beyond the implemented frozen-rule later-data checks:
    data quality, unseen-data provenance and broader independent evaluations.
-3. Extend the manual paper pilot with carefully reviewed session transitions,
-   broader operational handling, complete execution/performance attribution and
-   eventually scheduled paper execution with an explicit unattended policy.
+3. Exercise the bounded automatic paper session in a supervised paper account;
+   then add carefully reviewed session transitions, broader operational handling
+   and complete execution/performance attribution. Background service operation
+   remains future work.
 4. Only later, design and separately review any live broker execution.
 
 The committed tests cover the local development helper, structured research
 descriptions, interpretation handoff, comparison reports, report reopening and frozen-rule later-data validation, local service readiness, and the manual
-paper pilot and session monitor using fake broker responses, plus source
+paper pilot, bounded automatic sessions and session monitor using fake broker responses, plus source
 passage provenance, user-review save/reopen and research-stage recovery checks.
 Other components do not yet have a comprehensive test suite. Do not commit private papers,
 data or credentials.

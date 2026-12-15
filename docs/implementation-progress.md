@@ -169,12 +169,32 @@
   was checked through the read-only usage tool.
 - See [the connected workflow](research-to-paper.md) for use and limitations.
 
+## Bounded automatic paper sessions — 2026-12-14
+
+The guided PDF-to-paper route now ends in a paper-session dialog offering
+manual orders or explicitly approved app-open automation. The new controller
+reuses the same deterministic rules, input checks, limits, durable intents and
+reconciliation. It adds a finite session/order budget, spread cap, fixed entry
+size, automatic full exits, a same-account OS execution lock and no auto-restart.
+No live endpoint, AI execution authority, global model/config change or journal
+schema migration was introduced. The strategy and validation engines were not
+changed. See [implementation and usage](automatic-paper.md).
+
+Verification: 186 tests passed in 18.936 seconds; dependency check passed.
+Hidden desktop smokes exercised explicit approval, manual exclusion, one actual
+controller/fake-broker submission, order-cap stop, competing-owner startup
+rejection without stopping that owner, Stop and application close. Zero real
+broker requests/orders. Project progress reviewer independently reviewed the
+implementation and documentation; the paper-session UI agent implemented and
+smoke-checked the desktop integration. Main OpenAI session retained trading/risk
+decisions; no Ollama delegation was needed for this execution-sensitive work.
+
 ## Next checkpoint
 
-Keep the connected PDF-to-paper route central. Next work should improve paper
-session operation toward an explicitly controlled scheduled paper policy and
-broaden supported rule/data coverage where needed. Preserve the current manual
-pilot and source-linked reviews. Human-adjudicated relevance/support evaluation,
+Keep the connected PDF-to-paper route central. The next operational step is a
+supervised paper-account session with explicitly chosen limits, then inspect
+actual order states, fills and monitoring. Broaden supported rule/data coverage
+where needed. Preserve the current manual pilot and source-linked reviews. Human-adjudicated relevance/support evaluation,
 the remaining graph stages and Langfuse remain planned; the entire extension is
 not complete. Follow the [acceptance checklist](../TODO.md).
 

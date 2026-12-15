@@ -7,7 +7,7 @@ import queue
 import threading
 import tkinter as tk
 from datetime import datetime, timezone, timedelta
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 ARTIFACT_DIRECTORY=Path(__file__).resolve().parent/'.cache'/'pipeline-results'
 
@@ -77,6 +77,8 @@ class ResearchApp:
         self.validation_report_path=None
         self.next_step=None
         self.busy=False
+        self.paper_stop_hooks=[]
+        window.protocol('WM_DELETE_WINDOW',self.close_application)
         self.messages=queue.Queue()
         self.progress_messages=queue.Queue()
         self.operation_token=None
@@ -142,7 +144,7 @@ class ResearchApp:
         self.preview_button.grid(row=0,column=3,rowspan=2,padx=4)
         paper_menu=tk.Menu(self.preview_button,tearoff=False)
         paper_menu.add_command(label='Read-only strategy preview…',command=self.preview_saved_strategy)
-        paper_menu.add_command(label='Manual paper pilot…',command=self.paper_pilot_dialog)
+        paper_menu.add_command(label='Paper trading session…',command=self.paper_pilot_dialog)
         paper_menu.add_command(label='Monitor paper session…',command=self.paper_monitor_dialog)
         paper_menu.add_command(label='Stop and reconcile existing pilot…',command=self.recover_paper_pilot)
         self.preview_button.configure(menu=paper_menu)
@@ -157,7 +159,7 @@ class ResearchApp:
         scroll=ttk.Scrollbar(output,orient='vertical',command=self.details.yview)
         self.details.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y'); self.details.pack(side='left',fill='both',expand=True)
-        self.show_text('Choose a paper and create an AI draft. Backtesting supports only a limited set of daily rules; you must review the proposal against the paper. Paper tools include a read-only preview and a manually confirmed limit-order pilot after validation. Scheduled automation and live trading are not available.')
+        self.show_text('Choose a paper and create an AI draft. Backtesting supports only a limited set of daily rules; review the proposal against the paper. After validation, review a paper session with fixed limits: manual orders or explicitly approved, bounded automatic checks while this app stays open. Live trading is unavailable.')
         window.after(100,self.poll)
 
     def show_text(self, text):
@@ -182,6 +184,16 @@ class ResearchApp:
             if not isinstance(self.validation_report,dict) or self.validation_report.get('conditions_met') is not True:
                 self._set_next(None,label='Open a passing validation report first'); return
             self.paper_pilot_dialog(report_path=self.validation_report_path)
+
+    def close_application(self):
+        stopped=True
+        for stop in list(self.paper_stop_hooks):
+            if not stop(): stopped=False
+        if not stopped:
+            self.status.set('Could not confirm every local paper stop. Check the paper dashboard before closing.'); return
+        if self.busy:
+            self.status.set('Paper stop requested. Wait for the running operation to finish, then close again.'); return
+        self.window.destroy()
 
     def _start(self, label, operation, done, on_error=None, with_progress=False):
         if self.busy: return
@@ -995,7 +1007,7 @@ class ResearchApp:
                'Final target has no following CSV bar; this is not necessarily a new trade.' if result['unfilled_final_signal'] else 'No final target was generated.',
                'Rules actually simulated:\n'+json.dumps(result['rules'],indent=2,ensure_ascii=False),
                'Your mapping notes: '+notes, str(result['notice']),
-               'CSV dates may have gaps. Adjustments and corporate actions are not verified; modeled fills and costs are illustrative. This does not prove paper reproduction or profitability. Scheduled paper automation is not implemented. The manual pilot requires a separate explicit order confirmation.']
+               'CSV dates may have gaps. Adjustments and corporate actions are not verified; modeled fills and costs are illustrative. This does not prove paper reproduction or profitability. Paper trading requires separate approval: each manual order, or a bounded automatic session policy.']
         if record.get('analysis') is not None:
             from backtest_analysis import format_analysis
             lines.insert(1,format_analysis(record['analysis']))
@@ -1164,7 +1176,7 @@ class ResearchApp:
             self.validation_report_path=saved
             self._set_next('paper' if report['conditions_met'] is True else None,
                            label=None if report['conditions_met'] is True else 'Validation conditions not met')
-            self.status.set('Validation saved. Next: review the manual paper pilot and its limits.' if report['conditions_met'] is True else 'Validation saved. Conditions were not met; the guided workflow stops here.')
+            self.status.set('Validation saved. Next: review the paper session and its limits.' if report['conditions_met'] is True else 'Validation saved. Conditions were not met; the guided workflow stops here.')
         self._start('Saving the report for the paper-trading review…',operation,done)
 
     def view_validation_report(self):
@@ -1328,16 +1340,16 @@ class ResearchApp:
         name=str(report_path) if report_path is not None else filedialog.askopenfilename(title='Choose a saved validation report whose conditions were met',filetypes=[('JSON files','*.json')])
         if not name: return
         from paper_pilot import NOTICE
-        shell=tk.Toplevel(self.window); shell.title('Manual paper pilot'); shell.geometry('800x780')
+        shell=tk.Toplevel(self.window); shell.title('Paper trading session'); shell.geometry('800x780')
         canvas=tk.Canvas(shell,highlightthickness=0); scrollbar=ttk.Scrollbar(shell,orient='vertical',command=canvas.yview)
         canvas.configure(yscrollcommand=scrollbar.set); scrollbar.pack(side='right',fill='y'); canvas.pack(side='left',fill='both',expand=True)
         panel=ttk.Frame(canvas,padding=14); item=canvas.create_window((0,0),window=panel,anchor='nw')
         panel.bind('<Configure>',lambda _event: canvas.configure(scrollregion=canvas.bbox('all')))
         canvas.bind('<Configure>',lambda event: canvas.itemconfigure(item,width=event.width))
-        ttk.Label(panel,text='One manually confirmed paper limit order at a time',font=('Segoe UI',13,'bold')).pack(anchor='w')
+        ttk.Label(panel,text='Review and run a paper trading session',font=('Segoe UI',13,'bold')).pack(anchor='w')
         ttk.Label(panel,text='Validation: '+str(name),wraplength=730).pack(anchor='w',pady=5)
         ttk.Label(panel,text='Enter paper credentials in the main window, set explicit limits, and connect. Use the same validated instrument and matching IEX/raw data conventions. No order is sent by Connect or Start.',wraplength=730).pack(anchor='w',pady=5)
-        state={'session':None,'broker':None,'prepared':None}
+        state={'session':None,'broker':None,'prepared':None,'runner':None,'timer':None,'closed':False,'auto_busy':False}
         form=ttk.Frame(panel); form.pack(anchor='w',pady=5)
         variables={}; entries=[]
         for row,(field,label,default) in enumerate((('max_position_shares','Maximum position (whole shares)','1'),('max_order_shares','Maximum order (whole shares)','1'),('max_order_notional','Maximum limit-price notional (USD)',''),('max_session_loss','Maximum loss since session creation (USD)',''))):
@@ -1379,8 +1391,8 @@ class ResearchApp:
                 state['broker'],state['session']=value
                 from paper_pilot import status
                 show_state(status(state['session']))
-                for button in (start_button,prepare_button,reconcile_button,stop_button,monitor_button): button.configure(state='normal')
-                message.set('Connected. Inspect stored state. Start enables new intents; each order still needs a fresh review and explicit confirmation.')
+                for button in (start_button,prepare_button,reconcile_button,stop_button,monitor_button,auto_button): button.configure(state='normal')
+                message.set('Connected, stopped. Choose a bounded automated session below, or prepare manual orders.')
             def failed(text):
                 for entry in entries: entry.configure(state='normal')
                 acknowledgement_box.configure(state='normal')
@@ -1406,10 +1418,17 @@ class ResearchApp:
             self._start('Reconciling paper orders and broker positions…',operation,done,on_error=message.set)
         reconcile_button=ttk.Button(row,text='Reconcile orders',command=reconcile,state='disabled'); reconcile_button.pack(side='left',padx=8)
         def stop():
-            if state['session'] is None: return
+            cancel_timer()
+            if state['session'] is None: return True
             try:
                 from paper_pilot import stop
+                if state['runner'] is not None:
+                    stopped=state['runner'].stop()
+                    if stopped.get('stop_confirmed') is not True:
+                        set_automatic_controls(True)
+                        raise ValueError('Local automatic stop could not be confirmed.')
                 value=stop(state['session']); state['prepared']=None; confirmed.set(False); show_state(value)
+                if not state['auto_busy']: set_automatic_controls(False)
                 message.set('Stopped new intents. An in-flight order may still submit or fill. Outstanding orders and positions remain; manage them in the Alpaca paper dashboard.')
                 return True
             except Exception:
@@ -1417,6 +1436,7 @@ class ResearchApp:
                 return False
         stop_button=ttk.Button(row,text='Stop new intents',command=stop,state='disabled'); stop_button.pack(side='left')
         monitor_button=ttk.Button(row,text='Monitor',command=lambda:self.paper_monitor_dialog(broker=state['broker']),state='disabled'); monitor_button.pack(side='left',padx=8)
+        auto_panel=ttk.LabelFrame(panel,text='Automated paper session — optional',padding=8); auto_panel.pack(fill='x',pady=8)
         order_form=ttk.Frame(panel); order_form.pack(anchor='w',pady=5)
         quantity=tk.StringVar(value='1'); price=tk.StringVar()
         for column,(label,variable) in enumerate((('Whole-share quantity',quantity),('Limit price (USD, at least $1)',price))):
@@ -1456,11 +1476,103 @@ class ResearchApp:
                 show_state(value)
                 message.set('No POST was attempted; the committed intent remains blocked for manual investigation.' if value['outcome']=='not_submitted' else 'One paper submission attempt recorded. Broker acceptance is not a fill. Reconcile before any further order; never retry an unknown outcome.')
             self._start('Refreshing and submitting ONE confirmed paper limit order…',operation,done,on_error=message.set)
-        ttk.Button(panel,text='Submit confirmed PAPER order once',command=submit).pack(anchor='w',pady=5)
+        submit_button=ttk.Button(panel,text='Submit confirmed PAPER order once',command=submit); submit_button.pack(anchor='w',pady=5)
+        auto_fields={}; auto_entries=[]
+        for row,(field,label,default) in enumerate((
+            ('entry_shares','Shares per entry','1'),
+            ('interval_seconds','Check interval (seconds, 30–300)','60'),
+            ('duration_minutes','Stop after (minutes, 1–390)','30'),
+            ('max_orders','Maximum submission attempts (1–20)','1'),
+            ('max_spread_bps','Maximum quote spread (basis points, 0–100)','10'))):
+            variable=tk.StringVar(value=default); auto_fields[field]=variable
+            ttk.Label(auto_panel,text=label).grid(row=row,column=0,sticky='w',pady=2)
+            entry=ttk.Entry(auto_panel,textvariable=variable,width=12); entry.grid(row=row,column=1,sticky='w',padx=8); auto_entries.append(entry)
+        auto_approved=tk.BooleanVar(value=False)
+        auto_check=ttk.Checkbutton(auto_panel,text='I authorize automatic PAPER orders within the reviewed session policy.',variable=auto_approved)
+        auto_check.grid(row=5,column=0,columnspan=2,sticky='w',pady=5)
+        ttk.Label(auto_panel,text='Completed daily signals only. Entries use the ask rounded down to cents; full exits use the bid rounded up. No order retries. Stop/expiry does not cancel orders or sell holdings. Keep this app open; restart requires new approval.',wraplength=700).grid(row=6,column=0,columnspan=2,sticky='w',pady=4)
+        for variable in auto_fields.values(): variable.trace_add('write',lambda *_:auto_approved.set(False))
+        def cancel_timer():
+            if state['timer'] is not None:
+                shell.after_cancel(state['timer']); state['timer']=None
+        def set_automatic_controls(active):
+            for button in (start_button,prepare_button,reconcile_button,submit_button): button.configure(state='disabled' if active else 'normal')
+            auto_button.configure(state='disabled' if active or state['session'] is None else 'normal')
+            for entry in auto_entries: entry.configure(state='disabled' if active else 'normal')
+            auto_check.configure(state='disabled' if active else 'normal')
+            if not active: auto_approved.set(False)
+        def automatic_failed(_text):
+            state['auto_busy']=False
+            if stop():
+                message.set('Automatic paper session stopped after an error. Check the journal and reconcile in the paper dashboard before approving another session.')
+        def automatic_start_failed(_text):
+            state['auto_busy']=False
+            cancel_timer()
+            outcome=state['runner'].status()
+            show(json.dumps(outcome,indent=2,ensure_ascii=False))
+            stopped=outcome.get('stop_confirmed')
+            if stopped is None:
+                # No execution ownership was acquired. Never stop another owner
+                # merely because this dialog failed to start its own runner.
+                state['runner']=None
+                set_automatic_controls(False)
+                message.set('Automatic session did not start. Another session may own this account; its state was not changed. Inspect the running session before trying again.')
+            elif stopped is False:
+                set_automatic_controls(True)
+                message.set('Automatic session could not start and its local stop is unconfirmed. Use Stop and check the paper dashboard before proceeding.')
+            else:
+                set_automatic_controls(False)
+                message.set('Automatic session could not start. Its local stop was confirmed; review account state and settings before approving a new session.')
+        def automatic_done(value):
+            state['auto_busy']=False
+            runner=state['runner']
+            show(json.dumps(value,indent=2,ensure_ascii=False))
+            message.set(value.get('message','Paper session checked.'))
+            if runner is not None and runner.active:
+                state['timer']=shell.after(state['interval']*1000,automatic_tick)
+            else:
+                set_automatic_controls(value.get('stop_confirmed') is False)
+        def automatic_tick():
+            state['timer']=None
+            runner=state['runner']
+            if state['closed'] or runner is None or not runner.active: return
+            if self.busy:
+                state['timer']=shell.after(1000,automatic_tick); return
+            state['auto_busy']=True
+            self._start('Checking the approved automated PAPER session…',runner.tick,automatic_done,on_error=automatic_failed)
+        def start_automatic():
+            if self.busy or state['session'] is None: return
+            if not auto_approved.get(): message.set('Review the session policy and explicitly authorize automatic PAPER orders first.'); return
+            try:
+                policy={field:(variable.get().strip() if field=='max_spread_bps' else int(variable.get())) for field,variable in auto_fields.items()}
+                from paper_automation import AutomatedSession
+                from paper_pilot import status
+                runner=AutomatedSession(state['session'],state['broker'],policy)
+                frozen=status(state['session'])['session']
+            except (ValueError,TypeError): message.set('Check all automation fields and the saved paper session.'); return
+            summary=('Allow AUTOMATIC PAPER orders for '+state['session']['symbol']+'?\n\nValidation: '+str(name)+
+                     '\nValidation digest: '+state['session']['validation_sha256']+
+                     '\nFrozen account limits: '+json.dumps(frozen['limits'])+
+                     '\nFixed loss baseline: '+str(frozen['baseline'])+
+                     '\nSession policy: '+json.dumps(policy)+
+                     '\n\nCompleted daily signals; fixed entry shares and full exits. Buy at ask rounded down / sell at bid rounded up to cents. Day limit orders can remain unfilled. These are not backtest next-open fills.'+
+                     '\n\nApproval allows submission without confirming each order. No automatic restart. Stop does not cancel orders or close positions.')
+            if not messagebox.askyesno('Approve bounded PAPER automation',summary,parent=shell,default='no'): return
+            invalidate(); state['runner']=runner; state['interval']=policy['interval_seconds']; state['auto_busy']=True
+            set_automatic_controls(True)
+            def started(value):
+                automatic_done(value)
+                cancel_timer()
+                if runner.active: state['timer']=shell.after(0,automatic_tick)
+            self._start('Starting the explicitly approved PAPER session…',lambda:runner.start(confirmed=True),started,on_error=automatic_start_failed)
+        auto_button=ttk.Button(auto_panel,text='Review and start automatic PAPER session',command=start_automatic,state='disabled')
+        auto_button.grid(row=7,column=0,columnspan=2,sticky='w',pady=5)
+        self.paper_stop_hooks.append(stop)
         def close():
-            if self.busy: message.set('Wait for the operation to finish. Stop prevents only new intents; committed requests may already be in flight.'); return
-            if state['session'] is not None and not stop(): return
-            state['broker']=None; state['prepared']=None
+            if not stop(): return
+            if self.busy: message.set('Stop requested. Wait for the operation to finish before closing. An in-flight order may still submit or fill.'); return
+            state['closed']=True; state['broker']=None; state['prepared']=None; state['runner']=None
+            self.paper_stop_hooks.remove(stop)
             shell.destroy()
         shell.protocol('WM_DELETE_WINDOW',close)
 
@@ -1558,7 +1670,7 @@ class ResearchApp:
         if positions:
             lines.extend(str(item['symbol'])+': '+str(item['quantity'])+' units; market value '+str(item['market_value']) for item in positions)
         else: lines.append('None')
-        lines.append('Automated paper orders and live trading are not available.')
+        lines.append('This check places no orders. Paper sessions require separate explicit approval; live trading is unavailable.')
         self.status.set('Paper account checked. No orders were placed.')
         self.show_text('\n'.join(lines))
 
