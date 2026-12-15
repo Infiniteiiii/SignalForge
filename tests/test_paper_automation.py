@@ -50,20 +50,31 @@ class AutomationTests(unittest.TestCase):
                 self.runner(**{field: value})
         self.assertFalse(self.broker.calls)
 
-    def test_one_order_budget_allows_final_claim_then_stops_without_retry(self):
+    def test_one_order_budget_drains_then_completes_without_retry(self):
         runner = self.ready(max_orders=1)
         result = runner.tick()
-        self.assertFalse(result['active'])
+        self.assertTrue(result['active'])
+        self.assertEqual(result['status'], 'reconciling')
+        self.assertFalse(result['new_orders_enabled'])
         self.assertEqual(result['orders_attempted'], 1)
         self.assertEqual(len(self.broker.calls), 1)
         self.assertEqual(self.broker.saved_order['limit_price'], '10.01')
         self.assertTrue(paper_pilot.status(self.session)['session']['stopped'])
-        self.assertFalse(runner.tick()['active'])
+        self.assertTrue(runner.tick()['active'])
         self.assertEqual(len(self.broker.calls), 1)
+        self.broker.saved_order.update(status='filled',filled_quantity='2',filled_avg_price='10.01')
+        self.broker.position=2
+        with patch('paper_pilot._decision',side_effect=AssertionError('No signals while draining')), patch.object(self.broker,'completed_bars',side_effect=AssertionError('No bars while draining')):
+            result=self.tick(runner)
+        self.assertEqual(result['status'],'completed')
+        self.assertFalse(result['active'])
+        self.assertEqual(result['orders'][0]['position_after'],2)
+        self.assertIn('Reconciled shares remaining: 2',paper_automation.format_status(result))
+        self.assertEqual(len(self.broker.calls),1)
         with self.assertRaises(ValueError): runner.start(confirmed=True)
         records = [json.loads(row) for row in runner._audit_path.read_text().splitlines()]
         self.assertEqual([row['event'] for row in records],
-                         ['approved', 'order_authorized', 'submission_result', 'stopped'])
+                         ['approved', 'order_authorized', 'submission_result', 'reconciling_only', 'stopped'])
 
     def test_hold_cadence_and_no_rearming_after_external_stop(self):
         self.broker.signal_close = '9'
@@ -99,7 +110,7 @@ class AutomationTests(unittest.TestCase):
             data['bars_sha256'] = paper_market_data.bars_digest(data['bars'])
             return data
         with patch.object(self.broker, 'completed_bars', side_effect=next_day):
-            self.assertFalse(self.tick(runner)['active'])
+            self.assertEqual(self.tick(runner)['status'],'reconciling')
         self.assertEqual(len(self.broker.calls), 2)
         self.assertEqual((self.broker.saved_order['side'], self.broker.saved_order['quantity'],
                           self.broker.saved_order['limit_price']), ('sell', '2', '9.99'))
@@ -230,6 +241,37 @@ class AutomationTests(unittest.TestCase):
         with patch.object(runner, '_audit', side_effect=OSError('synthetic storage failure')):
             self.assertFalse(runner.tick()['active'])
         self.assertFalse(self.broker.calls)
+
+    def test_draining_partial_then_canceled_is_reconciled_even_after_market_close(self):
+        runner=self.ready(max_orders=1); runner.tick()
+        self.broker.is_open=False
+        self.broker.position=1
+        self.broker.saved_order.update(status='partially_filled',filled_quantity='1',filled_avg_price='10.01')
+        result=self.tick(runner)
+        self.assertEqual(result['status'],'reconciling')
+        self.assertEqual(result['orders'][0]['filled_qty'],1)
+        with self.assertRaises(ValueError): paper_pilot.start(self.session,self.broker)
+        self.broker.saved_order.update(status='canceled')
+        result=self.tick(runner)
+        self.assertEqual(result['status'],'completed')
+        self.assertEqual(result['orders'][0]['position_after'],1)
+        self.assertEqual(len(self.broker.calls),1)
+
+    def test_draining_expiry_and_manual_stop_never_read_or_resubmit(self):
+        runner=self.ready(max_orders=1);runner.tick();runner._deadline=0
+        with patch.object(self.broker,'lookup',side_effect=AssertionError('Expired')):
+            result=self.tick(runner)
+        self.assertFalse(result['active']);self.assertNotEqual(result['status'],'completed')
+        self.assertEqual(len(self.broker.calls),1)
+        self.assertTrue(paper_pilot.status(self.session)['session']['stopped'])
+
+    def test_draining_unknown_or_position_mismatch_does_not_claim_completion(self):
+        runner=self.ready(max_orders=1);runner.tick()
+        self.broker.saved_order.update(status='filled',filled_quantity='2',filled_avg_price='10.01')
+        self.broker.position=1
+        result=self.tick(runner)
+        self.assertFalse(result['active']);self.assertNotEqual(result['status'],'completed')
+        self.assertEqual(len(self.broker.calls),1)
 
 
 if __name__ == '__main__':

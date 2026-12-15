@@ -189,6 +189,23 @@ implementation and documentation; the paper-session UI agent implemented and
 smoke-checked the desktop integration. Main OpenAI session retained trading/risk
 decisions; no Ollama delegation was needed for this execution-sensitive work.
 
+## Paper-session completion — 2026-12-15
+
+The order cap now stops new submissions while retaining a bounded read-only
+completion phase. It checks only existing orders and account positions, can
+reconcile after market close, retains the account execution lock, and ends on
+terminal reconciliation, Stop, expiry or error. The existing dialog shows
+accepted/filled/reconciled state, remaining shares and observation time instead
+of raw controller JSON. No strategy, backtest, broker transport or journal
+schema changes. Fake-broker tests cover completion, partial cancellation,
+expiry and mismatched positions; no real orders are submitted.
+
+Verification: 189 tests passed in 15.120 seconds, dependency check passed, and
+a hidden desktop check confirmed read-only completion, disabled manual trading
+controls, readable order state and safe closing. Changed-file secret scan found
+no matches. Project progress reviewer independently inspected code/docs and
+found no blocker. No local-model delegation was used for execution logic.
+
 ## Next checkpoint
 
 Keep the connected PDF-to-paper route central. The next operational step is a

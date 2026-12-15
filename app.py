@@ -1526,7 +1526,8 @@ class ResearchApp:
         def automatic_done(value):
             state['auto_busy']=False
             runner=state['runner']
-            show(json.dumps(value,indent=2,ensure_ascii=False))
+            from paper_automation import format_status
+            show(format_status(value))
             message.set(value.get('message','Paper session checked.'))
             if runner is not None and runner.active:
                 state['timer']=shell.after(state['interval']*1000,automatic_tick)

@@ -40,6 +40,9 @@ The Windows desktop app can:
   local risk stops, durable observations and a private snapshot-report export.
 - Run an explicitly approved, bounded automatic paper session while the app is
   open, with fixed entry size, spread/order/time limits, reconciliation and Stop.
+  At the order cap it switches to read-only completion until the existing order
+  and position are reconciled or the session stops/expires; a readable summary
+  distinguishes acceptance, fills and remaining holdings.
 - Run an explicitly confirmed manual paper limit-order pilot from a reproduced
   validation report, with fixed limits, persistent order tracking and reconciliation.
 - Check an Alpaca paper account and display a **read-only** preview using

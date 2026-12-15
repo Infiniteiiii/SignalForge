@@ -64,15 +64,27 @@ class AutomatedSession:
         self._stop_logged = False
         self._message = 'Not started. Explicit automatic paper-session approval is required.'
         self._stop_confirmed = None
+        self._draining = False
+        self._completed = False
+        self._orders = []
+        self._orders_observed_at = None
 
     @property
     def active(self):
         return self._active and not self._stop.is_set()
 
     def status(self):
-        return {'status': 'running' if self.active else 'stopped', 'active': self.active,
+        return {'status': ('reconciling' if self._draining else 'running') if self.active else ('completed' if self._completed else 'stopped'), 'active': self.active,
                 'message': self._message, 'orders_attempted': self._attempts,
-                'stop_confirmed': self._stop_confirmed}
+                'stop_confirmed': self._stop_confirmed, 'orders': [dict(row) for row in self._orders],
+                'new_orders_enabled': self.active and not self._draining,
+                'orders_observed_at': self._orders_observed_at}
+
+    def _remember_orders(self, state):
+        self._orders_observed_at = datetime.now(timezone.utc).isoformat()
+        self._orders = [{key: row[key] for key in ('symbol','signal_date','side','quantity',
+            'limit_price','state','broker_status','filled_qty','filled_avg_price','position_after')}
+            for row in state['intents'][self._initial_count:]]
 
     def _audit(self, event, **fields):
         if self._audit_path is None:
@@ -126,7 +138,7 @@ class AutomatedSession:
         finally:
             self._gate.release()
 
-    def _check_authority(self, *, check_stopped=True, claimed=False):
+    def _check_authority(self, *, check_stopped=True, claimed=False, observe_only=False):
         now, mono = datetime.now(timezone.utc), time.monotonic()
         if (self._stop.is_set() or not self._begin_utc <= now < self._expires_utc or
                 not self._begin_monotonic <= mono < self._deadline):
@@ -135,10 +147,12 @@ class AutomatedSession:
         if any(state['session'][key] != self._frozen[key] for key in
                ('account_id', 'validation_sha256', 'baseline', 'limits')):
             raise ValueError('The approved account policy changed.')
-        if check_stopped and state['session']['stopped']:
+        if observe_only and (not self._draining or not state['session']['stopped']):
+            raise ValueError('Read-only completion requires new intents to remain stopped.')
+        if not observe_only and check_stopped and state['session']['stopped']:
             raise ValueError('The paper session was stopped. Review a new authorization to restart.')
         count = len(state['intents']) - self._initial_count
-        if count < 0 or count > self._policy['max_orders'] or (not claimed and count >= self._policy['max_orders']):
+        if count < 0 or count > self._policy['max_orders'] or (not observe_only and not claimed and count >= self._policy['max_orders']):
             raise ValueError('Automatic paper order-attempt budget exhausted.')
         self._attempts = count
         return state
@@ -156,6 +170,8 @@ class AutomatedSession:
         return str(price)
 
     def _authorize(self, prepared, *, claimed):
+        if self._draining:
+            raise ValueError('Read-only completion cannot authorize an order.')
         self._check_authority(claimed=claimed)
         order = prepared['order']
         if prepared['session'] != self._session or order['symbol'] != self._session['symbol']:
@@ -176,7 +192,7 @@ class AutomatedSession:
         try:
             if not self._active:
                 return self.status()
-            self._check_authority()
+            self._check_authority(observe_only=self._draining)
             if time.monotonic() < self._next_check:
                 return self.status()
             # Known pending/partial orders are read by their original IDs. An
@@ -198,10 +214,17 @@ class AutomatedSession:
                         return owner._broker.account_snapshot()
                 state = paper_pilot.reconcile(session, KnownLookup())
                 # Even while waiting, enforce account loss/position protections.
-                self._check_pending_risk(state)
+                self._remember_orders(state)
+                self._check_pending_risk(state, read_only=self._draining)
                 if any(row['state'] != 'resolved' for row in state['intents']):
                     self._message = 'Waiting for the existing order; no new order or retry is allowed.'
                     return self.status()
+            if self._draining:
+                self._remember_orders(state)
+                self._check_authority(observe_only=True)
+                self._completed = True
+                self._finish('Paper order checks completed. All session orders reached a final status and positions were reconciled. Holdings may remain; no further orders are enabled.')
+                return self.status()
             decision = paper_pilot._decision(self._session, self._broker)
             self._check_authority()
             signal = decision['signal']['session']
@@ -216,12 +239,17 @@ class AutomatedSession:
                 raise ValueError('The completed signal changed during preparation.')
             result = paper_pilot._dispatch(prepared, self._broker, authorize=self._authorize)
             self._attempts = len(result['journal']['intents']) - self._initial_count
+            self._remember_orders(result['journal'])
             self._audit('submission_result', client_id=result['client_order_id'],
                         outcome=result['outcome'], broker_status=result['broker_status'])
             if result['outcome'] != 'known':
                 raise ValueError('The submission outcome needs manual investigation; no retry is allowed.')
             if self._attempts >= self._policy['max_orders']:
-                self._finish('Order-attempt limit reached. Use Monitor/Reconcile for outstanding orders.')
+                paper_pilot.stop(self._session)
+                self._stop_confirmed = True
+                self._draining = True
+                self._audit('reconciling_only', orders_attempted=self._attempts)
+                self._message = 'Order limit reached: new orders are stopped. Checking the existing order until its final status and position are reconciled, or this session expires.'
             else:
                 self._message = 'One paper order attempted. Waiting for reconciliation before any next order.'
             return self.status()
@@ -235,10 +263,14 @@ class AutomatedSession:
                 self._finish(self._message)
             self._gate.release()
 
-    def _check_pending_risk(self, state):
-        snapshot = paper_pilot._snapshot(self._broker, self._session['symbol'])
-        paper_pilot._fresh(snapshot['clock_timestamp']); paper_pilot._fresh(snapshot['quote']['timestamp'])
-        if snapshot['account_id'] != self._session['account_id'] or snapshot['is_open'] is not True:
+    def _check_pending_risk(self, state, *, read_only=False):
+        started = time.monotonic()
+        snapshot = self._broker.account_snapshot() if read_only else paper_pilot._snapshot(self._broker, self._session['symbol'])
+        if time.monotonic() - started > 10 or snapshot['status'] != 'ACTIVE' or snapshot['blocked'] is not False or snapshot['currency'] != 'USD':
+            raise ValueError('Account read failed its operational checks.')
+        if not read_only:
+            paper_pilot._fresh(snapshot['clock_timestamp']); paper_pilot._fresh(snapshot['quote']['timestamp'])
+        if snapshot['account_id'] != self._session['account_id'] or (not read_only and snapshot['is_open'] is not True):
             raise ValueError('Account changed or regular market closed.')
         position = paper_pilot._position(snapshot, self._session['symbol'])
         last = state['intents'][-1]
@@ -247,7 +279,9 @@ class AutomatedSession:
             raise ValueError('Position does not match the reconciled cumulative fills.')
         if max(Decimal(0), Decimal(self._frozen['baseline']) - Decimal(snapshot['equity'])) >= Decimal(self._frozen['limits']['max_session_loss']):
             raise ValueError('Frozen session loss limit reached.')
-        self._check_authority()
+        if snapshot['open_order_count'] > 1 or (last['state'] == 'resolved' and snapshot['open_order_count']):
+            raise ValueError('Unexpected open orders require manual reconciliation.')
+        self._check_authority(observe_only=read_only)
 
     def _finish(self, message):
         self._stop.set(); self._active = False; self._message = message
@@ -259,7 +293,8 @@ class AutomatedSession:
             self._message += ' Local journal stop could not be confirmed; check the paper dashboard.'
         try:
             if not self._stop_logged:
-                self._audit('stopped', orders_attempted=self._attempts, stop_confirmed=self._stop_confirmed)
+                self._audit('stopped', orders_attempted=self._attempts, stop_confirmed=self._stop_confirmed,
+                            completed=self._completed, orders=self._orders)
                 self._stop_logged = True
         except Exception:
             self._message += ' Local audit write failed; the order journal remains the recovery source.'
@@ -284,3 +319,21 @@ class AutomatedSession:
             finally:
                 self._gate.release()
         return self.status()
+
+
+def format_status(value):
+    """Plain-language session progress; fill observations are not profit claims."""
+    lines=['PAPER SESSION - '+value['status'].upper(), value['message'],
+           'Submission attempts: '+str(value['orders_attempted']),
+           'New orders: '+('enabled within the approved policy' if value.get('new_orders_enabled') else 'disabled')]
+    for order in value.get('orders', []):
+        lines.append(f"{order['symbol']} {order['side']} {order['quantity']} shares at limit ${order['limit_price']} | "
+                     f"broker: {order['broker_status'] or 'unknown'} | filled: {order['filled_qty']} | local: {order['state']}")
+        if order['filled_avg_price'] is not None:
+            lines.append('Observed average fill: $'+order['filled_avg_price'])
+        if order['position_after'] is not None:
+            lines.append('Reconciled shares remaining: '+str(order['position_after']))
+    lines.append('Acceptance is not a fill. Completion does not mean profitable or flat. Stop does not cancel orders or close holdings.')
+    if value.get('orders_observed_at'):
+        lines.append('Cached local order observations as of '+value['orders_observed_at']+'. Use Monitor for a fresh account read.')
+    return '\n\n'.join(lines)

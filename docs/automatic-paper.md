@@ -29,10 +29,15 @@ add arbitrary generated strategy code, intraday strategies or live execution.
    existing orders and holdings. Neither Stop nor expiry cancels or liquidates.
 
 The regular market must be open with fresh IEX quotes to start and operate.
-Market closure or stale data stops the session; it does not wait overnight.
+Market closure or stale data stops submission mode; it does not wait overnight.
+The read-only completion phase needs only account/order reads and can continue
+after market close, within the same expiry.
 Closing the dialog/application requests a stop and waits for active work before
 closing. Restarting/reopening never restores automatic authorization. The
 operator must inspect outstanding orders and approve a new session explicitly.
+External journal Stop still blocks orders but cannot distinguish a new stop
+from the already-stopped completion phase. Use this session's Stop to end its
+read-only polling, or close the dialog. No stop automatically cancels orders.
 
 ## Deterministic execution policy
 
@@ -59,8 +64,13 @@ operator must inspect outstanding orders and approve a new session explicitly.
 - Both UTC and monotonic deadlines apply before claiming and immediately before
   POST. An expired/failed final check after a claim leaves the intent blocked
   for recovery. The order budget counts persisted intents, including attempts
-  whose final checks prevent POST. Reaching the cap stops new checks; monitor
-  outstanding orders separately.
+  whose final checks prevent POST. Reaching the cap stops new intents and enters
+  read-only completion: check the original known order until its terminal
+  status and position are reconciled, or until expiry, Stop or error. The
+  execution lock stays held; no strategy/bar fetch or new order is allowed.
+  This phase can operate after market close without a current quote. The
+  screen shows cached fill quantities, average fill price and reconciled shares,
+  with their observation time. Completion means reconciled, not profitable or flat.
 
 Checks run sequentially, with the next interval measured from completion; the
 GUI's other work may delay them. Stop can race an already committed/in-flight

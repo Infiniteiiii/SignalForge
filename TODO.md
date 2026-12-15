@@ -30,6 +30,8 @@ evaluation remain open.
 - [x] Explicit bounded automatic paper-session approval, app-open scheduling,
   shared risk/dispatch/reconciliation checks, order/time/spread limits, account
   exclusion, Stop and no automatic restart. See [automatic paper](docs/automatic-paper.md).
+- [x] Automatic read-only completion after the order cap, with final order/position
+  reconciliation and a readable cached outcome summary in the existing dialog.
 - [ ] Supervised real paper-account session and inspection of actual fills;
   current development verification uses a fake broker and submits no real orders.
 - [ ] Background/unattended service operation, automatic cancellation/flattening
