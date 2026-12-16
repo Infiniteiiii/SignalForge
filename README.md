@@ -8,6 +8,16 @@ deterministic risk limits.
 
 ## Current status
 
+The default interface is now a **local browser site** built with React,
+TypeScript and Tailwind. It imports text-based PDFs, runs the existing local
+Ollama interpretation, records human research review, creates constrained
+rule proposals, runs the existing deterministic daily backtest, reopens
+checked saved runs with a source-labelled chart, and evaluates strictly later
+daily CSVs. The optional chart preview is synthetic and labelled as such.
+The site has **no broker connection or order endpoint**. Its paper stage is
+read-only guidance; supervised paper-session controls remain in the older
+desktop app while the web migration continues.
+
 The Windows desktop app can:
 
 - Extract text from a selected PDF and ask a local Ollama model for a draft.
@@ -83,6 +93,11 @@ PDF → local interpretation → research review → saved strategy proposal
                            explicit paper-session review → manual or bounded automatic paper orders
 ```
 
+The local web server serves the browser interface on 127.0.0.1:8765 and calls
+the existing Python research, backtest, validation and saved-run modules.
+It has no brokerage routes. Browser files and generated sources live under
+Git-ignored .cache/web/. The frontend lives in web/; see its README.
+
 `app.py` provides the desktop workflow. `paper_reader.py` extracts PDF text;
 `ollama.py` calls the local model; `strategy_spec.py` validates descriptive
 research records without executing them; `interpretation_handoff.py` binds the
@@ -110,7 +125,7 @@ AI output never receives broker credentials or directly submits orders.
 ## Local setup
 
 The current setup is for Windows and has been exercised with Python 3.14.
-Install Python with Tkinter and Ollama, start the Ollama service, then from the
+Install Python, Node.js, npm and Ollama, start the Ollama service, then from the
 repository directory in PowerShell run:
 
 ```powershell
@@ -118,13 +133,23 @@ py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ollama pull qwen3.5:9b
 ollama pull embeddinggemma:300m
+cd web
+npm install
+cd ..
 ```
 
-Open **Start SignalForge.cmd**, or run:
+Open **Start SignalForge.cmd**. It builds the local site and opens your default
+browser at http://127.0.0.1:8765. Closing its console stops the server.
+For a manual launch after building the site, run:
 
 ```powershell
-.\.venv\Scripts\python.exe app.py
+.\.venv\Scripts\python.exe -B web_api.py
 ```
+
+The following interface instructions describe the **older desktop app**,
+which remains available through **Start SignalForge Desktop.cmd**. Its paper
+pilot is not exposed through the web site. A web validation result does not
+authorize a paper order.
 
 For the guided route, choose a text-based PDF and use **Next: Read paper**.
 The same Next button leads through research review/proposal, reviewed backtest,

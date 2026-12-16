@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+:root { font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-synthesis: none; text-rendering: optimizeLegibility; }
+* { box-sizing: border-box; }
+html { min-width: 320px; }
+body { margin: 0; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+::selection { background: #766cf9; color: #fff; }
+.app { --bg: #0b0d13; --panel: #11141d; --raised: #171b26; --border: #292e3b; --text: #f4f5fa; --muted: #9299aa; --soft: #677083; --accent: #8d85ff; --accent-soft: #252241; --chart: #10131b; background: var(--bg); color: var(--text); min-height: 100vh; }
+.app.light { --bg: #f6f7fa; --panel: #ffffff; --raised: #f7f8fb; --border: #e1e4eb; --text: #1c2230; --muted: #626b7b; --soft: #8992a1; --accent: #6156dc; --accent-soft: #eeecff; --chart: #ffffff; }
+.panel { background: var(--panel); border: 1px solid var(--border); }
+.muted { color: var(--muted); }
+.soft { color: var(--soft); }
+.hairline { border-color: var(--border); }
+.accent { color: var(--accent); }
+.accent-bg { background: var(--accent); }
+.pill { border: 1px solid var(--border); background: var(--raised); }
+.nav-item { color: var(--muted); transition: color .18s, background .18s, transform .18s; }
+.nav-item:hover { background: var(--raised); color: var(--text); transform: translateX(2px); }
+.nav-item.active { background: var(--accent-soft); color: var(--accent); }
+.soft-button { background: var(--raised); color: var(--text); border: 1px solid var(--border); transition: background .2s, border-color .2s, transform .2s; }
+.soft-button:hover { border-color: var(--accent); transform: translateY(-1px); }
+.primary-button { background: var(--accent); color: white; box-shadow: 0 6px 28px #756cff40; transition: transform .2s, box-shadow .2s, opacity .2s; }
+.primary-button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 9px 32px #756cff60; }
+.primary-button:disabled { opacity: .45; box-shadow: none; }
+.input { background: var(--raised); border: 1px solid var(--border); color: var(--text); outline: none; transition: border-color .2s, box-shadow .2s; }
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #8d85ff25; }
+.fade-in { animation: enter .35s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes enter { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: translateY(0); } }
+.ambient { background: radial-gradient(ellipse 530px 320px at 58% -8%, #756cff22, transparent 75%); pointer-events: none; }
+.subtle-grid { background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px); background-size: 38px 38px; opacity: .2; }
+.drop-area { border: 1px dashed var(--border); background: var(--raised); transition: border-color .2s, background .2s, transform .2s; }
+.drop-area:hover, .drop-area.dragging { border-color: var(--accent); background: var(--accent-soft); transform: translateY(-2px); }
+.scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+.scrollbar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+.scrollbar::-webkit-scrollbar-track { background: transparent; }
+.glow { box-shadow: inset 0 1px #ffffff0b, 0 12px 35px #00000014; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }

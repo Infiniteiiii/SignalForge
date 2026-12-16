@@ -1,5 +1,25 @@
 # SignalForge handoff — UI work begins
 
+## Update: local browser workspace (2026-12-16)
+
+The owner chose a React, TypeScript and Tailwind site after reviewing the older
+desktop design. The current implementation is in `web/` and `web_api.py`;
+`Start SignalForge.cmd` builds and opens it on `127.0.0.1:8765`. This document
+below is a historical checkpoint for the desktop interface and the project
+goal. The site is now the default research interface. The older desktop app
+remains available through `Start SignalForge Desktop.cmd` for supervised paper
+sessions; the site does not yet connect to a broker or submit orders.
+
+Current site screen map: **Paper** imports a PDF and requests a local Ollama
+interpretation; **Strategy** shows claims, a constrained proposal and human
+review before a deterministic daily backtest; **Results** reopens checked runs,
+shows historical and later outcomes, and freezes validation criteria before
+accepting later CSV data; **Paper trading** explains the handoff to the desktop
+pilot. A persistent chart shows only labelled saved bars or an explicitly
+synthetic design preview. Full broker session controls in the site remain
+future work, as do broader strategy/data adapters. Do not confuse an accepted
+proposal, favorable backtest or later-data result with paper-order approval.
+
 Updated 2026-12-15. Read this with the current repository state; it records a checkpoint, not proof that later work remains unchanged. The actual Git repository is `the SignalForge repository`. The ChatGPT project mirror's `sources/` is read-only. Do not put credentials, paper account details, private PDFs or generated datasets in Git.
 
 ## Product goal and agreed priorities
