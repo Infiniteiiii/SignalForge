@@ -16,6 +16,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 PAPER = 'https://paper-api.alpaca.markets'
 DATA = 'https://data.alpaca.markets'
 MAX_BYTES = 2_000_000
+MAX_FUTURE_SKEW_SECONDS = 2
+MAX_MARKET_DATA_AGE_SECONDS = 10
 STATUSES = frozenset(('accepted','pending_new','new','partially_filled','filled',
     'done_for_day','canceled','expired','replaced','pending_cancel','pending_replace',
     'accepted_for_bidding','stopped','rejected','suspended','calculated'))
@@ -169,8 +171,10 @@ class PaperBroker:
             for source, stamp in (('market clock', clock_time), ('IEX quote', quote_time)):
                 age=(now-stamp).total_seconds()
                 label=source[0].upper()+source[1:]
-                if age<0: raise ValueError(f'{label} timestamp is ahead of this computer. Check Windows date and time synchronization.')
-                if age>10: raise ValueError(f'{label} is stale ({age:.0f} seconds old). Check outstanding paper orders; wait for fresh market data before another paper check.')
+                if age < -MAX_FUTURE_SKEW_SECONDS:
+                    raise ValueError(f'{label} is {abs(age):.1f} seconds ahead of this computer. Check Windows date and time synchronization.')
+                if age > MAX_MARKET_DATA_AGE_SECONDS:
+                    raise ValueError(f'{label} is stale ({age:.0f} seconds old). Check outstanding paper orders; wait for fresh market data before another paper check.')
             bid=_number(quote_row['bp'],positive=True,cents=True)
             ask=_number(quote_row['ap'],positive=True,cents=True)
             if bid>ask: raise ValueError('Crossed quote is invalid.')

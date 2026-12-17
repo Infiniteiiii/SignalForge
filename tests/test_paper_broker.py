@@ -98,6 +98,23 @@ class BrokerTests(unittest.TestCase):
             self.assertNotIn('PKtest', str(caught.exception))
             self.assertNotIn('secret', str(caught.exception))
 
+    def test_small_future_clock_skew_is_allowed_but_larger_skew_is_rejected(self):
+        for index, field, source in [(3, 'timestamp', 'Market clock'), (-1, 't', 'IEX quote')]:
+            for seconds in (1, 2, 3):
+                rows=snapshot_items()
+                target=rows[index] if index==3 else rows[index]['quote']
+                target[field]=(NOW+timedelta(seconds=seconds)).isoformat()
+                with self.subTest(source=source, seconds=seconds):
+                    if seconds<=2:
+                        self.assertEqual(self.client(Opener(rows)).snapshot('SPY')['status'], 'ACTIVE')
+                    else:
+                        with self.assertRaisesRegex(ValueError, f'{source} is 3.0 seconds ahead'):
+                            self.client(Opener(rows)).snapshot('SPY')
+
+        rows=snapshot_items()
+        rows[-1]['quote']['t']=(NOW-timedelta(seconds=10)).isoformat()
+        self.assertEqual(self.client(Opener(rows)).snapshot('SPY')['status'], 'ACTIVE')
+
     def test_limit_order_is_one_paper_post(self):
         opener=Opener([order()]); result=self.client(opener).submit_limit('SPY','buy',2,'100.00','intent-1')
         self.assertEqual(result['outcome'],'known')

@@ -9,6 +9,7 @@ import time
 import uuid
 
 import paper_journal
+from paper_broker import MAX_FUTURE_SKEW_SECONDS, MAX_MARKET_DATA_AGE_SECONDS
 from paper_execution import ExecutionLock
 import saved_run
 from paper_preview import latest_signal
@@ -98,7 +99,7 @@ def _snapshot(broker, symbol):
 
 def _fresh(stamp):
     moment = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
-    if moment.tzinfo is None or not 0 <= (datetime.now(timezone.utc) - moment).total_seconds() <= 10:
+    if moment.tzinfo is None or not -MAX_FUTURE_SKEW_SECONDS <= (datetime.now(timezone.utc) - moment).total_seconds() <= MAX_MARKET_DATA_AGE_SECONDS:
         raise ValueError('The final account clock or quote is stale. Prepare again.')
 
 

@@ -156,7 +156,8 @@ later-data conditions. Enter paper-only credentials and four fixed limits,
 acknowledge the symbol/data mapping and dedicated account, then connect. The
 connection reads the paper account, starts stopped and sends no order. A fresh
 market clock, asset and quote are checked before any order-capable session
-starts. Review an exact bounded policy,
+starts. Market timestamps may lead the computer by at most two seconds and
+must be no more than ten seconds old. Review an exact bounded policy,
 then separately approve automatic checks. The first check may send a paper
 order immediately. Keep the local server open, monitor account/order state and
 use **Stop new orders** to end new intents. Stop does not cancel an existing

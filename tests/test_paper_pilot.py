@@ -124,6 +124,12 @@ class PaperPilotTests(unittest.TestCase):
             paper_pilot.start(session, broker)
         self.assertTrue(paper_pilot.status(session)['session']['stopped'])
 
+    def test_final_freshness_allows_only_small_future_clock_skew(self):
+        now = datetime.now(timezone.utc)
+        paper_pilot._fresh((now + timedelta(seconds=1)).isoformat())
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            paper_pilot._fresh((now + timedelta(seconds=3)).isoformat())
+
     def test_one_post_after_unknown_persisted_and_confirmation(self):
         proposed=self.ready()
         def check(ident):
