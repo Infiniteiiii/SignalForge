@@ -88,6 +88,16 @@ class BrokerTests(unittest.TestCase):
             rows=snapshot_items(); rows[-1]['quote'][key]=value
             with self.subTest(key=key),self.assertRaises(ValueError): self.client(Opener(rows)).snapshot('SPY')
 
+    def test_stale_error_identifies_clock_or_iex_quote_without_credentials(self):
+        for index, timestamp_field, source in [(3, 'timestamp', 'Market clock'), (-1, 't', 'IEX quote')]:
+            rows=snapshot_items()
+            target=rows[index] if index==3 else rows[index]['quote']
+            target[timestamp_field]=(NOW-timedelta(seconds=11)).isoformat()
+            with self.subTest(source=source),self.assertRaisesRegex(ValueError, source) as caught:
+                self.client(Opener(rows)).snapshot('SPY')
+            self.assertNotIn('PKtest', str(caught.exception))
+            self.assertNotIn('secret', str(caught.exception))
+
     def test_limit_order_is_one_paper_post(self):
         opener=Opener([order()]); result=self.client(opener).submit_limit('SPY','buy',2,'100.00','intent-1')
         self.assertEqual(result['outcome'],'known')

@@ -166,9 +166,11 @@ class PaperBroker:
             quote_row=quote_data['quote']
             if quote_data.get('symbol')!=symbol or not isinstance(quote_row,dict): raise ValueError('Invalid quote.')
             quote_time=_stamp(quote_row['t'])
-            for stamp in (clock_time,quote_time):
+            for source, stamp in (('market clock', clock_time), ('IEX quote', quote_time)):
                 age=(now-stamp).total_seconds()
-                if age<0 or age>10: raise ValueError('Market clock or quote is stale.')
+                label=source[0].upper()+source[1:]
+                if age<0: raise ValueError(f'{label} timestamp is ahead of this computer. Check Windows date and time synchronization.')
+                if age>10: raise ValueError(f'{label} is stale ({age:.0f} seconds old). Check outstanding paper orders; wait for fresh market data before another paper check.')
             bid=_number(quote_row['bp'],positive=True,cents=True)
             ask=_number(quote_row['ap'],positive=True,cents=True)
             if bid>ask: raise ValueError('Crossed quote is invalid.')
