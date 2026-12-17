@@ -107,6 +107,23 @@ class PaperPilotTests(unittest.TestCase):
         self.assertEqual(paper_pilot.connect(self.report,other,self.limits)['account_id'],self.session['account_id'])
         with self.assertRaises(ValueError):paper_pilot.connect(self.report,other,{**self.limits,'max_order_shares':4})
 
+    def test_stopped_connect_needs_account_but_start_still_needs_fresh_market(self):
+        class StaleMarketBroker(FakeBroker):
+            def snapshot(self, symbol):
+                raise ValueError('Market clock or quote is stale.')
+            def account_snapshot(self):
+                return {'account_id': self.account_id, 'status': 'ACTIVE', 'blocked': False,
+                        'currency': 'USD', 'equity': self.equity, 'cash': self.cash,
+                        'positions': [], 'open_order_count': 0}
+
+        broker = StaleMarketBroker()
+        broker.account_id = self.broker.account_id
+        session = paper_pilot.connect(self.report, broker, self.limits)
+        self.assertTrue(paper_pilot.status(session)['session']['stopped'])
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            paper_pilot.start(session, broker)
+        self.assertTrue(paper_pilot.status(session)['session']['stopped'])
+
     def test_one_post_after_unknown_persisted_and_confirmation(self):
         proposed=self.ready()
         def check(ident):
@@ -232,11 +249,12 @@ class PaperPilotTests(unittest.TestCase):
         self.broker.saved_order.update(status='filled',filled_quantity='2',filled_avg_price='10.00')
         self.broker.position=2
         for path in (self.report,self.run,self.paper,self.original,self.later):path.unlink()
+        account_reads_before_recovery = self.broker.account_snapshot_calls
         recovered=paper_pilot.recover(self.broker)
         self.assertTrue(recovered['session']['stopped'])
         self.assertEqual((recovered['intents'][0]['state'],recovered['intents'][0]['position_after']),('resolved',2))
         self.assertEqual(self.broker.lookup_calls,[ident])
-        self.assertEqual(self.broker.account_snapshot_calls,2)
+        self.assertEqual(self.broker.account_snapshot_calls-account_reads_before_recovery,2)
         self.assertEqual(self.broker.calls,[ident])  # No new submission during recovery.
 
 

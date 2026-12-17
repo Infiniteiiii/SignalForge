@@ -116,11 +116,18 @@ def _position(snapshot, symbol):
 
 
 def connect(report_path, broker, limits):
-    """Open the canonical account journal, initially stopped; never submit."""
+    """Open a stopped account journal without requiring an actionable quote."""
     report, digest = _report(report_path)
     symbol = report['plan']['symbol']
     normalized = json.loads(paper_journal._limits(limits))
-    snapshot = _snapshot(broker, symbol)
+    # start() checks the market, asset and fresh quote before an order-capable
+    # decision. A stopped, read-only connection needs only account state.
+    started = time.monotonic()
+    snapshot = broker.account_snapshot()
+    if time.monotonic() - started > 10:
+        raise ValueError('Account collection took too long; reconnect before proceeding.')
+    if snapshot['status'] != 'ACTIVE' or snapshot['blocked'] is not False or snapshot['currency'] != 'USD':
+        raise ValueError('Paper account is not active, unblocked and in USD.')
     path = _journal_path(snapshot['account_id'])
     if path.exists():
         journal = paper_journal.Journal(path, account_id=snapshot['account_id'], validation_sha256=digest)

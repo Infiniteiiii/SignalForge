@@ -110,7 +110,7 @@ export function PaperTrading({ runName, eligible, onOpenResults }: { runName: st
     <div className="flex flex-wrap items-start justify-between gap-3 border-b hairline pb-4">
       <div><div className="accent flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.13em]"><ShieldCheck size={14} /> Alpaca paper only</div>
         <h2 className="mt-2 text-xl font-semibold">Supervised paper session</h2>
-        <p className="muted mt-1">A passing later-data check and your explicit approval are required. Connecting and viewing this page send no orders.</p></div>
+        <p className="muted mt-1">A passing later-data check and your explicit approval are required. Connecting reads the paper account and starts stopped; it sends no orders. Fresh market data is required before paper checks can start.</p></div>
       {state?.connected && <button onClick={stop} disabled={stopping} className="soft-button flex items-center gap-2 rounded-lg px-3 py-2 font-semibold"><Square size={13} /> {stopping ? 'Stopping…' : 'Stop new orders'}</button>}
     </div>
     {error && <div role="alert" className="rounded-lg border border-red-400/30 px-3 py-2 text-red-400">{error}</div>}
