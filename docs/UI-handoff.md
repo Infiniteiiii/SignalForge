@@ -15,8 +15,10 @@ interpretation; **Strategy** shows claims, a constrained proposal and human
 review before a deterministic daily backtest; **Results** reopens checked runs,
 shows historical and later outcomes, and freezes validation criteria before
 accepting later CSV data; **Paper trading** explains the handoff to the desktop
-pilot. A persistent chart shows only labelled saved bars or an explicitly
-synthetic design preview. Full broker session controls in the site remain
+pilot. The chart area separates a TradingView-hosted market widget from
+source-checked saved backtest bars and an explicitly synthetic design preview.
+The market widget is context only and never supplies backtest bars or fills.
+Full broker session controls in the site remain
 future work, as do broader strategy/data adapters. Do not confuse an accepted
 proposal, favorable backtest or later-data result with paper-order approval.
 

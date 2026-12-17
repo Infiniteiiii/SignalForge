@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   Activity, ArrowRight, BookOpen, Check, ChevronRight, CircleAlert,
   Database, FileText, FolderOpen, Info, Layers3, LockKeyhole,
   Moon, PanelLeftClose, Plus, ShieldCheck, Sparkles, Sun, UploadCloud, X,
 } from 'lucide-react'
 import { MarketChart, type ChartPayload } from './MarketChart'
+import { TradingViewChart } from './TradingViewChart'
 
 type Stage = 'paper' | 'strategy' | 'results' | 'paper-trading'
 type Claim = { topic: string; status: 'paper_claim' | 'inference' | 'unknown'; statement: string; pages: number[] }
@@ -73,6 +75,8 @@ function StatusDot({ on }: { on: boolean }) {
 function App() {
   const [stage, setStage] = useState<Stage>('paper')
   const [theme, setTheme] = useState<'dark' | 'light'>(() => localStorage.getItem('signalforge-theme') === 'light' ? 'light' : 'dark')
+  const [chartView, setChartView] = useState<'market' | 'saved'>('market')
+  const [marketSymbol, setMarketSymbol] = useState('NASDAQ:QQQ')
   const [sidebar, setSidebar] = useState(true)
   const [connected, setConnected] = useState(false)
   const [paper, setPaper] = useState<Paper | null>(null)
@@ -107,8 +111,38 @@ function App() {
   const fileInput = useRef<HTMLInputElement>(null)
   const csvInput = useRef<HTMLInputElement>(null)
   const laterInput = useRef<HTMLInputElement>(null)
+  const themeButton = useRef<HTMLButtonElement>(null)
+  const themeTransitioning = useRef(false)
 
   useEffect(() => { localStorage.setItem('signalforge-theme', theme) }, [theme])
+
+  async function toggleTheme() {
+    if (themeTransitioning.current) return
+    const next = theme === 'dark' ? 'light' : 'dark'
+    const button = themeButton.current
+    if (!button || !document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTheme(next)
+      return
+    }
+    themeTransitioning.current = true
+    const rect = button.getBoundingClientRect()
+    const x = rect.left + rect.width / 2
+    const y = rect.top + rect.height / 2
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+    try {
+      const transition = document.startViewTransition(() => flushSync(() => setTheme(next)))
+      await transition.ready
+      await document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+        { duration: 680, easing: 'cubic-bezier(.22, 1, .36, 1)', pseudoElement: '::view-transition-new(root)' },
+      ).finished
+      await transition.finished
+    } catch {
+      setTheme(next)
+    } finally {
+      themeTransitioning.current = false
+    }
+  }
   useEffect(() => {
     api<{ name: string }>('/api/status').then(() => setConnected(true)).catch(() => setConnected(false))
     api<{ runs: string[] }>('/api/runs').then(value => setRuns(value.runs)).catch(() => {})
@@ -134,7 +168,7 @@ function App() {
         method: 'POST', headers: { 'Content-Type': 'application/pdf', 'X-File-Name': file.name }, body: file,
       })
       setPaper(next); setProposal(null); setDataFile(null); setRun(null); setRunName('')
-      setLaterFile(null); setPlanFrozen(false); setSymbol(''); setPreview(false); setStage('paper')
+      setLaterFile(null); setPlanFrozen(false); setSymbol(''); setPreview(false); setChartView('market'); setStage('paper')
       localStorage.setItem('signalforge-paper-id', next.id)
       setReviewNotes(''); setMappingNotes(''); setReviewConfirmed(false); setUnknownsReviewed(false)
       setMappingConfirmed(false); setMappingUnknownsReviewed(false); setRulesText('')
@@ -161,9 +195,11 @@ function App() {
         api<{ plan: null | { symbol: string; criteria: { min_eligible_bars: number; min_roundtrips: number; max_drawdown_percent: string } }; later: DataFile | null }>(`/api/runs/${encodeURIComponent(name)}/plan`),
       ])
       setRun(result); setRunName(name); setPreview(false); setStage('results')
+      setChartView('saved')
       setPlanFrozen(Boolean(planState.plan)); setLaterFile(planState.later); setSameSource(false)
       if (planState.plan) {
         setSymbol(planState.plan.symbol)
+        setMarketSymbol(planState.plan.symbol)
         setMinBars(String(planState.plan.criteria.min_eligible_bars))
         setMinRoundtrips(String(planState.plan.criteria.min_roundtrips))
         setMaxDrawdown(planState.plan.criteria.max_drawdown_percent)
@@ -211,6 +247,7 @@ function App() {
         }),
       })
       setRun(result.result); setRunName(result.run_name); setRuns(previous => [result.run_name, ...previous]); setPreview(false); setStage('results')
+      setChartView('saved')
       setLaterFile(null); setSameSource(false); setPlanFrozen(false)
     } catch (exc) { setError(exc instanceof Error ? exc.message : 'The reviewed backtest could not run.') }
     finally { busyRef.current = false; setBusy(false) }
@@ -228,6 +265,7 @@ function App() {
         }),
       })
       setPlanFrozen(true)
+      setMarketSymbol(symbol.trim().toUpperCase())
     } catch (exc) { setError(exc instanceof Error ? exc.message : 'Could not freeze criteria.') }
     finally { busyRef.current = false; setBusy(false) }
   }
@@ -302,7 +340,7 @@ function App() {
           </div>
           <div className="flex items-center gap-2">
             <span className="pill hidden items-center gap-2 rounded-full px-3 py-1.5 text-[11px] muted sm:flex"><StatusDot on={connected} /> {connected ? 'Local' : 'Offline'}</span>
-            <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="soft-button rounded-lg p-2.5" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>{theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}</button>
+            <button ref={themeButton} onClick={toggleTheme} className="soft-button rounded-lg p-2.5" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>{theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}</button>
           </div>
         </header>
 
@@ -454,10 +492,15 @@ function App() {
             </div>
 
             <div className="fade-in min-w-0">
-              <MarketChart data={run} preview={preview && !run} theme={theme} onPreview={() => setPreview(true)} />
+              <div className="mb-3 flex items-center gap-1" aria-label="Chart source">
+                <button aria-pressed={chartView === 'market'} onClick={() => setChartView('market')} className={`rounded-lg px-3 py-2 text-xs font-medium ${chartView === 'market' ? 'pill accent' : 'soft'}`}>Market chart</button>
+                <button aria-pressed={chartView === 'saved'} onClick={() => setChartView('saved')} className={`rounded-lg px-3 py-2 text-xs font-medium ${chartView === 'saved' ? 'pill accent' : 'soft'}`}>Saved backtest + fills</button>
+              </div>
+              {chartView === 'saved' ?
+                <MarketChart data={run} preview={preview && !run} theme={theme} onPreview={() => setPreview(true)} /> :
+                <TradingViewChart key={marketSymbol} symbol={marketSymbol} onSymbolChange={setMarketSymbol} theme={theme} />}
             </div>
           </div>
-          <footer className="soft mt-8 flex flex-wrap items-center justify-between gap-2 border-t hairline pt-4 text-[11px]"><span>SignalForge · Local research preview</span><span>Python engine remains authoritative · Live trading unavailable</span></footer>
         </div>
       </main>
     </div>

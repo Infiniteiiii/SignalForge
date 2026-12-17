@@ -18,5 +18,14 @@ historical backtest, later-data validation, and read-only paper-stage guidance.
 It does not connect to Alpaca or place any orders. The older desktop app is
 available through `Start SignalForge Desktop.cmd` for supervised paper work.
 
-The chart displays saved source-checked daily data. Its optional preview is
-clearly labelled synthetic. Neither mode supplies live prices.
+The chart area has two distinct views. **Market chart** embeds TradingView's
+Advanced Chart for a user-selected ticker in a cross-origin frame;
+it contacts TradingView, which may receive ordinary browser network details.
+SignalForge does not pass private PDFs, CSVs or backtest results to the widget.
+Its exchange coverage and data
+delay vary, and changing the symbol inside the widget does not change a
+SignalForge strategy. **Saved backtest + fills** shows source-checked local
+daily CSV data, simulated fills and any later-data boundary. This local chart
+is the view to use when reviewing a backtest; the TradingView widget never
+supplies bars or fills to the deterministic engine. The optional local chart
+preview is labelled synthetic.

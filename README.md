@@ -13,7 +13,9 @@ TypeScript and Tailwind. It imports text-based PDFs, runs the existing local
 Ollama interpretation, records human research review, creates constrained
 rule proposals, runs the existing deterministic daily backtest, reopens
 checked saved runs with a source-labelled chart, and evaluates strictly later
-daily CSVs. The optional chart preview is synthetic and labelled as such.
+daily CSVs. A separate TradingView market widget provides external chart
+context for a selected ticker; it is not the backtest data source. The optional
+local chart preview is synthetic and labelled as such.
 The site has **no broker connection or order endpoint**. Its paper stage is
 read-only guidance; supervised paper-session controls remain in the older
 desktop app while the web migration continues.

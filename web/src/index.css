@@ -37,4 +37,7 @@ button:disabled { cursor: not-allowed; }
 .scrollbar::-webkit-scrollbar-track { background: transparent; }
 .glow { box-shadow: inset 0 1px #ffffff0b, 0 12px 35px #00000014; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 1; }
+::view-transition-old(root) { z-index: 0; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
