@@ -1,5 +1,6 @@
 """Local-site API checks with synthetic PDFs and no Ollama or broker calls."""
 from http.server import ThreadingHTTPServer
+from io import BytesIO
 import json
 from pathlib import Path
 import tempfile
@@ -14,6 +15,22 @@ import web_api
 
 
 class LocalSiteTests(unittest.TestCase):
+    def test_paper_mutation_requires_launch_token(self):
+        handler = object.__new__(web_api.Handler)
+        handler.path = "/api/paper/stop"
+        handler.headers = {"Content-Type": "application/json", "Content-Length": "2"}
+        handler.rfile = BytesIO(b"{}")
+        handler._allowed = lambda mutation=False: True  # Host/origin gate tested separately.
+        handler._json = lambda status, body: (status, body)
+        self.assertEqual(handler.do_POST()[0], 403)
+        handler.headers["X-SignalForge-CSRF"] = web_api.PAPER_CSRF
+        handler.rfile = BytesIO(b"{}")
+        with patch.object(web_api.PAPER_SESSION, "stop", return_value={"connected": False}) as stop:
+            status, body = handler.do_POST()
+            self.assertEqual(status, 200)
+            self.assertFalse(body["connected"])
+            stop.assert_called_once()
+
     def test_later_data_requires_frozen_criteria(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(web_api, "PLANS", Path(directory) / "plans"):
             class TestHandler(web_api.Handler):

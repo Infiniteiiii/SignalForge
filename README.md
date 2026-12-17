@@ -16,9 +16,10 @@ checked saved runs with a source-labelled chart, and evaluates strictly later
 daily CSVs. A separate TradingView market widget provides external chart
 context for a selected ticker; it is not the backtest data source. The optional
 local chart preview is synthetic and labelled as such.
-The site has **no broker connection or order endpoint**. Its paper stage is
-read-only guidance; supervised paper-session controls remain in the older
-desktop app while the web migration continues.
+The site now connects to a fixed Alpaca paper endpoint for a passing saved
+validation report. It shows the paper account and holdings, supports read-only
+reconciliation, and runs an explicitly approved bounded automatic paper
+session using the existing Python controls. It does not support live orders.
 
 The Windows desktop app can:
 
@@ -96,8 +97,10 @@ PDF → local interpretation → research review → saved strategy proposal
 ```
 
 The local web server serves the browser interface on 127.0.0.1:8765 and calls
-the existing Python research, backtest, validation and saved-run modules.
-It has no brokerage routes. Browser files and generated sources live under
+the existing Python research, backtest, validation, saved-run and paper-pilot
+modules. `web_paper.py` holds one process-local paper session and schedules
+`paper_automation.py`; it does not implement a second risk or broker engine.
+Browser files and generated sources live under
 Git-ignored .cache/web/. The frontend lives in web/; see its README.
 
 `app.py` provides the desktop workflow. `paper_reader.py` extracts PDF text;
@@ -148,10 +151,22 @@ For a manual launch after building the site, run:
 .\.venv\Scripts\python.exe -B web_api.py
 ```
 
+In the site's **Paper trading** stage, open a saved result with passing
+later-data conditions. Enter paper-only credentials and four fixed limits,
+acknowledge the symbol/data mapping and dedicated account, then connect. The
+connection starts stopped and sends no order. Review an exact bounded policy,
+then separately approve automatic checks. The first check may send a paper
+order immediately. Keep the local server open, monitor account/order state and
+use **Stop new orders** to end new intents. Stop does not cancel an existing
+order or flatten holdings; check Alpaca's paper dashboard when needed. Browser
+reloads do not grant a new approval, and restarting the server never resumes
+automation. Credentials remain only in server process memory. The website
+currently offers bounded automatic orders; individual manually confirmed
+orders remain in **Start SignalForge Desktop.cmd**.
+
 The following interface instructions describe the **older desktop app**,
-which remains available through **Start SignalForge Desktop.cmd**. Its paper
-pilot is not exposed through the web site. A web validation result does not
-authorize a paper order.
+which remains available through **Start SignalForge Desktop.cmd**. A web
+validation result alone does not authorize a paper order.
 
 For the guided route, choose a text-based PDF and use **Next: Read paper**.
 The same Next button leads through research review/proposal, reviewed backtest,

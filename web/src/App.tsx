@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { MarketChart, type ChartPayload } from './MarketChart'
 import { TradingViewChart } from './TradingViewChart'
+import { PaperTrading } from './PaperTrading'
 
 type Stage = 'paper' | 'strategy' | 'results' | 'paper-trading'
 type Claim = { topic: string; status: 'paper_claim' | 'inference' | 'unknown'; statement: string; pages: number[] }
@@ -476,18 +477,7 @@ function App() {
               </>}
 
               {stage === 'paper-trading' && <>
-                <div className="panel glow rounded-2xl p-6">
-                  <div className="flex items-center gap-2 text-[11px] font-semibold tracking-[.13em] uppercase accent"><ShieldCheck size={14} /> Controlled stage</div>
-                  <h2 className="mt-5 text-[20px] font-semibold tracking-tight">Paper trading stays supervised</h2>
-                  <p className="muted mt-3 text-[13px] leading-6">The web interface does not connect to a broker or submit orders yet. The existing Python desktop workflow retains its separate paper-session controls, limits and explicit approval.</p>
-                  <div className="mt-4 rounded-xl border hairline p-4 text-xs leading-6"><div className="font-semibold">To continue a supervised paper test</div><p className="muted mt-1">Open <code className="accent">Start SignalForge Desktop.cmd</code> in the project folder. Review the account, symbol, holdings and fixed limits there before any explicit approval. Opening this page does not connect or place an order.</p></div>
-                  <div className="mt-6 space-y-3">{[
-                    ['01', 'Review a supported strategy and exact rules'],
-                    ['02', 'Check historical and later-data results'],
-                    ['03', 'Choose fixed paper limits and explicitly approve'],
-                  ].map(([number, text]) => <div key={number} className="flex items-center gap-3 rounded-xl border hairline p-3 text-xs"><span className="accent font-semibold">{number}</span><span>{text}</span></div>)}</div>
-                </div>
-                <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-4 text-[12px] leading-6 text-amber-300"><div className="flex items-center gap-2 font-semibold"><Info size={15} /> No live account state in this site</div><p className="mt-1 opacity-85">A saved result or passing validation report does not show current broker orders, positions or approval. Check the paper account separately before any test.</p></div>
+                <div className="panel rounded-2xl p-6"><PaperTrading runName={runName} eligible={Boolean(run?.later?.conditions_met)} /></div>
               </>}
             </div>
 

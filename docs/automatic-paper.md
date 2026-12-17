@@ -8,6 +8,18 @@ add arbitrary generated strategy code, intraday strategies or live execution.
 
 ## Start from the guided workflow
 
+The local website also exposes this bounded automatic PAPER route after a
+passing saved later-data validation. Its Paper trading step accepts paper-only
+credentials in the browser, connects in a stopped state, displays the frozen
+limits and account, and requires a second review of the exact policy before
+checks can start. The local Python server holds one session in memory and
+schedules the existing `AutomatedSession`; it never restores approval after a
+restart. **Stop new orders** remains available while account refresh is in
+progress. The browser's account and order display is a snapshot; use **Refresh
+account and reconcile** and the Alpaca paper dashboard to check current state.
+The desktop still supplies manual per-order approval. Neither interface has
+live trading.
+
 1. Finish the reviewed backtest and later-data validation. Choose **Next: Review
    paper trading**, or **Paper tools → Paper trading session** and
    open the saved validation report. Its stated conditions must be met.

@@ -1,7 +1,7 @@
 """Loopback-only API for the SignalForge web workspace.
 
-The browser receives bounded, display-oriented research data. This server has
-no brokerage routes and cannot submit an order.
+The browser receives bounded research data. Its supervised paper routes reuse
+the existing deterministic pilot and never expose a live broker endpoint.
 """
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import secrets
 import sys
 import threading
 from urllib.parse import urlparse
 from uuid import uuid4
+from web_paper import WebPaperSession
 
 ROOT = Path(__file__).resolve().parent
 STORE = ROOT / ".cache" / "web"
@@ -27,6 +29,8 @@ DIST = ROOT / "web" / "dist"
 MAX_PDF = 15_000_000
 MAX_JSON = 40_000
 MAX_CSV = 12_000_000
+PAPER_CSRF = secrets.token_urlsafe(32)
+PAPER_SESSION = WebPaperSession(runs=RUNS, links=REPORT_LINKS)
 
 
 def _sha(path):
@@ -176,8 +180,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             if path == "/api/status":
-                return self._json(200, {"name": "SignalForge", "paper_orders_available": False,
-                                        "live_trading_available": False})
+                return self._json(200, {"name": "SignalForge", "paper_orders_available": True,
+                                        "live_trading_available": False, "paper_csrf": PAPER_CSRF})
+            if path == "/api/paper/status":
+                return self._json(200, PAPER_SESSION.status())
             if path == "/api/runs":
                 names = sorted((p.name for p in RUNS.glob("backtest-*.json")), reverse=True)[:30]
                 return self._json(200, {"runs": names})
@@ -228,6 +234,23 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            if path.startswith("/api/paper/"):
+                if not secrets.compare_digest(self.headers.get("X-SignalForge-CSRF", ""), PAPER_CSRF):
+                    return self._json(403, {"error": "Reload the local site before a paper action."})
+                payload = _read_json_request(self, length)
+                if path == "/api/paper/connect":
+                    return self._json(200, PAPER_SESSION.connect(payload))
+                if path == "/api/paper/monitor":
+                    return self._json(200, PAPER_SESSION.monitor())
+                if path == "/api/paper/prepare-automation":
+                    return self._json(200, PAPER_SESSION.prepare_automation(payload))
+                if path == "/api/paper/start-automation":
+                    return self._json(200, PAPER_SESSION.start_automation(payload))
+                if path == "/api/paper/stop":
+                    return self._json(200, PAPER_SESSION.stop())
+                if path == "/api/paper/disconnect":
+                    return self._json(200, PAPER_SESSION.disconnect())
+                raise ValueError("Unknown paper action.")
             if path == "/api/papers":
                 if self.headers.get("Content-Type") != "application/pdf" or not 1 <= length <= MAX_PDF:
                     raise ValueError("Choose a PDF smaller than 15 MB.")
@@ -403,6 +426,7 @@ def main():
     try:
         server.serve_forever()
     finally:
+        PAPER_SESSION.shutdown()
         server.server_close()
 
 

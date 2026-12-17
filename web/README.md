@@ -14,9 +14,15 @@ Do not bind either service to a public interface.
 
 The site currently supports PDF import, local Ollama interpretation, human
 research review, constrained rule proposal, daily CSV upload, reviewed
-historical backtest, later-data validation, and read-only paper-stage guidance.
-It does not connect to Alpaca or place any orders. The older desktop app is
-available through `Start SignalForge Desktop.cmd` for supervised paper work.
+historical backtest, later-data validation, and supervised Alpaca paper
+sessions. Paper credentials are entered only in the local Paper trading step;
+the fixed paper broker endpoint, frozen limits, durable order journal and
+bounded automatic policy are supplied by the existing Python engine. Connect
+and refresh are read-only. Only a separately reviewed automatic-session
+approval can start checks that may submit paper orders. Stop blocks new
+intents but cannot cancel or close an existing order or holding. Live trading
+is unavailable. Individual manual order approval remains in the older desktop
+app through `Start SignalForge Desktop.cmd`.
 
 The chart area has two distinct views. **Market chart** embeds TradingView's
 Advanced Chart for a user-selected ticker in a cross-origin frame;
