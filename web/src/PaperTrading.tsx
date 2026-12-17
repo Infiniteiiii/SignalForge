@@ -23,7 +23,7 @@ async function request<T>(path: string, csrf?: string, body?: object): Promise<T
   return result as T
 }
 
-export function PaperTrading({ runName, eligible }: { runName: string; eligible: boolean }) {
+export function PaperTrading({ runName, eligible, onOpenResults }: { runName: string; eligible: boolean; onOpenResults: () => void }) {
   const [csrf, setCsrf] = useState('')
   const [state, setState] = useState<PaperStatus | null>(null)
   const [key, setKey] = useState('')
@@ -38,10 +38,24 @@ export function PaperTrading({ runName, eligible }: { runName: string; eligible:
   const stopVersion = useRef(0)
   const [error, setError] = useState('')
   const refresh = useCallback(() => request<PaperStatus>('/api/paper/status').then(setState).catch(() => {}), [])
+  const loadConnection = useCallback(() => {
+    return request<{ paper_csrf?: string; paper_orders_available?: boolean }>('/api/status').then(value => {
+      if (!value.paper_orders_available || !value.paper_csrf) {
+        setCsrf('')
+        setError('This local service does not support paper sessions. Restart SignalForge using the current project launcher, then refresh this page.')
+        return
+      }
+      setCsrf(value.paper_csrf)
+      setError('')
+    }).catch(() => {
+      setCsrf('')
+      setError('The local Python service is unavailable. Start SignalForge, then retry the connection check.')
+    })
+  }, [])
   useEffect(() => {
-    request<{ paper_csrf: string }>('/api/status').then(value => setCsrf(value.paper_csrf)).catch(() => setError('Start the local Python service to use paper trading.'))
+    loadConnection()
     refresh()
-  }, [refresh])
+  }, [loadConnection, refresh])
   useEffect(() => {
     if (!state?.automatic?.active) return
     const timer = window.setInterval(refresh, 5000)
@@ -85,7 +99,13 @@ export function PaperTrading({ runName, eligible }: { runName: string; eligible:
 
   const input = 'input mt-1 block w-full rounded-lg px-2.5 py-2 text-xs'
   const label = 'muted block text-[11px] leading-5'
-  const blocked = !eligible || !runName
+  const connectBlockedReason = !runName ? 'Open a saved backtest with a passing later-data check.'
+    : !eligible ? 'The selected backtest needs a passing later-data check.'
+      : !csrf ? 'The local paper service is not ready.'
+        : !key || !secret ? 'Enter both Alpaca paper credentials.'
+          : !dedicated ? 'Confirm the instrument, data conventions and dedicated paper account.'
+            : stopping ? 'Wait for the stop request to finish.'
+              : busy ? 'Wait for the current request to finish.' : ''
   return <div className="space-y-5 text-[12px] leading-6">
     <div className="flex flex-wrap items-start justify-between gap-3 border-b hairline pb-4">
       <div><div className="accent flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.13em]"><ShieldCheck size={14} /> Alpaca paper only</div>
@@ -95,7 +115,7 @@ export function PaperTrading({ runName, eligible }: { runName: string; eligible:
     </div>
     {error && <div role="alert" className="rounded-lg border border-red-400/30 px-3 py-2 text-red-400">{error}</div>}
     {state?.connected && state.run_name !== runName && <div className="rounded-lg border border-amber-400/25 p-3 text-amber-300">This connected paper session belongs to a different saved result. Its actual instrument and validation are shown below. Stop and disconnect before connecting the newly selected result.</div>}
-    {blocked && !state?.connected && <div className="flex gap-2 rounded-lg border border-amber-400/25 p-3 text-amber-300"><CircleAlert size={16} className="mt-1 shrink-0" /><span>Open a saved result with a passing later-data validation before connecting a paper account.</span></div>}
+    {!runName && !state?.connected && <button className="soft-button rounded-lg px-3 py-2 text-left font-semibold" onClick={onOpenResults}>Open saved results</button>}
     {!state?.connected ? <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={label}>Paper API key<input className={input} type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} /></label>
@@ -106,7 +126,8 @@ export function PaperTrading({ runName, eligible }: { runName: string; eligible:
           {([['max_position_shares', 'Maximum position shares'], ['max_order_shares', 'Maximum order shares'], ['max_order_notional', 'Maximum order notional ($)'], ['max_session_loss', 'Maximum session loss from baseline ($)']] as const).map(([field, title]) =>
             <label key={field} className={label}>{title}<input className={input} inputMode="decimal" value={limits[field]} onChange={e => setLimits({ ...limits, [field]: e.target.value })} /></label>)}</div></div>
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1.5" checked={dedicated} onChange={e => setDedicated(e.target.checked)} /><span>I checked the validated instrument and data conventions, and this is a dedicated Alpaca paper account with no unrelated trading.</span></label>
-      <button className="primary-button rounded-lg px-4 py-2 font-semibold" disabled={blocked || !csrf || !key || !secret || !dedicated || busy || stopping} onClick={connect}>Connect stopped paper session</button>
+      <button className="primary-button rounded-lg px-4 py-2 font-semibold" disabled={Boolean(connectBlockedReason)} onClick={connect}>Connect stopped paper session</button>
+      {connectBlockedReason && <div className="flex items-start gap-2 text-amber-300" role="status"><CircleAlert size={15} className="mt-1 shrink-0" /><span>To connect: {connectBlockedReason} {!csrf && <button type="button" className="underline" onClick={loadConnection}>Retry connection check</button>}</span></div>}
     </div> : <>
       <div className="grid gap-x-6 gap-y-1 border-b hairline pb-4 sm:grid-cols-2">
         <div><span className="muted">Instrument</span> <strong>{state.symbol}</strong></div>

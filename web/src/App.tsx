@@ -477,7 +477,7 @@ function App() {
               </>}
 
               {stage === 'paper-trading' && <>
-                <div className="panel rounded-2xl p-6"><PaperTrading runName={runName} eligible={Boolean(run?.later?.conditions_met)} /></div>
+                <div className="panel rounded-2xl p-6"><PaperTrading runName={runName} eligible={Boolean(run?.later?.conditions_met)} onOpenResults={() => setStage('results')} /></div>
               </>}
             </div>
 
