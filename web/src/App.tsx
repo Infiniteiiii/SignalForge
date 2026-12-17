@@ -289,10 +289,6 @@ function App() {
           <div className="soft px-3 text-[10px] font-semibold tracking-[.15em] uppercase">Workspace</div>
           <button onClick={() => setStage('results')} className="nav-item mt-3 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px]"><Database size={16} /> Saved results <span className="ml-auto text-xs">{runs.length}</span></button>
           <button disabled={busy} onClick={() => fileInput.current?.click()} className="nav-item mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px]"><Plus size={16} /> New research</button>
-          <div className="panel mt-8 rounded-xl p-3">
-            <div className="flex items-center gap-2 text-xs font-medium"><LockKeyhole size={14} className="accent" /> Research first</div>
-            <p className="muted mt-2 text-[11px] leading-[1.55]">AI interprets papers. Deterministic software handles testing and risk. This site cannot place orders.</p>
-          </div>
         </div>
         <div className="border-t hairline p-4"><div className="flex items-center gap-2 text-[11px] muted"><StatusDot on={connected} /> {connected ? 'Local Python service ready' : 'Local Python service offline'}</div></div>
       </aside>}
@@ -346,13 +342,6 @@ function App() {
                   <div className="mt-6 flex items-center justify-between gap-3">
                     <div className="muted flex items-center gap-2 text-[11px]"><Info size={13} /> No cloud upload</div>
                     <button disabled={!paper || busy || !connected} onClick={interpret} className="primary-button flex items-center gap-2 rounded-lg px-4 py-2.5 text-[12px] font-semibold">{busy ? 'Working locally…' : paper?.spec ? 'Interpret again' : 'Interpret paper'} <ArrowRight size={15} /></button>
-                  </div>
-                </div>
-                <div className="panel rounded-2xl p-5">
-                  <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles size={16} className="accent" /> What the AI does</div>
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-xl p-3" style={{ background: 'var(--raised)' }}><div className="text-xs font-medium">Extracts claims</div><p className="muted mt-1.5 text-[11px] leading-5">Hypothesis, universe, signals and unknowns with suggested page references.</p></div>
-                    <div className="rounded-xl p-3" style={{ background: 'var(--raised)' }}><div className="text-xs font-medium">Leaves decisions to you</div><p className="muted mt-1.5 text-[11px] leading-5">The interpretation is unverified and cannot directly execute a trade.</p></div>
                   </div>
                 </div>
               </>}
@@ -464,15 +453,8 @@ function App() {
               </>}
             </div>
 
-            <div className="fade-in min-w-0 space-y-5">
+            <div className="fade-in min-w-0">
               <MarketChart data={run} preview={preview && !run} theme={theme} onPreview={() => setPreview(true)} />
-              <div className="grid gap-3 sm:grid-cols-3">
-                {[
-                  { icon: LockKeyhole, title: 'Local first', text: 'PDFs and saved runs stay on this machine.' },
-                  { icon: Activity, title: 'Source aware', text: 'Charts identify their data and limits.' },
-                  { icon: ShieldCheck, title: 'Order safe', text: 'This web site has no order endpoint.' },
-                ].map(item => { const Icon = item.icon; return <div className="panel rounded-xl p-4" key={item.title}><Icon size={16} className="accent" /><div className="mt-3 text-[12px] font-semibold">{item.title}</div><div className="muted mt-1 text-[11px] leading-5">{item.text}</div></div> })}
-              </div>
             </div>
           </div>
           <footer className="soft mt-8 flex flex-wrap items-center justify-between gap-2 border-t hairline pt-4 text-[11px]"><span>SignalForge · Local research preview</span><span>Python engine remains authoritative · Live trading unavailable</span></footer>
